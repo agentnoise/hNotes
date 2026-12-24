@@ -12,6 +12,7 @@
   import { TAB_JOURNAL } from '@stores/tabs.svelte';
   import type { FileNode } from '@app-types/index';
   import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
+  import FolderTools from '@components/notebook/FolderTools.svelte';
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
   import { folderColor, folderContents, holdsAny, pageName } from '@utils/notebookPages';
   import { dateKey, dayHeading, dayInMonth, firstWeekday, monthHeading, monthWeeks, stepMonth, weekdayNames } from '@utils/journal';
@@ -32,6 +33,7 @@
   const longNames = weekdayNames(firstDay, 'long');
 
   const folder = $derived(getJournalHome());
+  const name = $derived(folder ? pageName(`${folder}.md`) : 'Journal');
   const color = $derived(folderColor(getTree(), folder));
   const days = $derived(getJournalDays() ?? []);
   const byDate = $derived(new Map([...days].reverse().map((d) => [d.date, d])));
@@ -65,7 +67,8 @@
 <div class="journal-page" style:--folder-color="var(--nb-tab-{color})">
   <FolderPictureBand {folder} {color} />
   <div class="journal-page__scroll">
-    <h2 class="journal-page__name">{folder ? pageName(`${folder}.md`) : 'Journal'}</h2>
+    <h2 class="journal-page__name">{name}</h2>
+    <FolderTools {folder} {name} />
 
     <div class="month">
       <button type="button" class="month__turn" disabled={month <= oldest} onclick={() => (month = stepMonth(month, -1))} aria-label="Month before">
@@ -177,7 +180,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    margin: 0 -8px 4px;
+    margin: 14px -8px 4px;
   }
 
   .month__name {

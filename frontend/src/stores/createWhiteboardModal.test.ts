@@ -9,8 +9,10 @@ import {
   getParentPath,
   openCreateWhiteboardModal,
   closeCreateWhiteboardModal,
+  confirmCreateWhiteboard,
   resetStore,
 } from '@stores/createWhiteboardModal.svelte';
+import { openTab } from '@stores/tabs.svelte';
 
 vi.mock('@stores/whiteboard.svelte', () => ({
   createWhiteboard: vi.fn().mockResolvedValue({ path: 'test/My Board.whiteboard' }),
@@ -20,9 +22,7 @@ vi.mock('@stores/fileTree.svelte', () => ({
   refreshTree: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@stores/router.svelte', () => ({
-  navigateToWhiteboard: vi.fn(),
-}));
+vi.mock('@stores/tabs.svelte', () => ({ openTab: vi.fn() }));
 
 describe('createWhiteboardModal store', () => {
   beforeEach(() => {
@@ -66,6 +66,12 @@ describe('createWhiteboardModal store', () => {
       expect(getIsOpen()).toBe(false);
       expect(getParentPath()).toBeUndefined();
     });
+  });
+
+  it('opens the new whiteboard', async () => {
+    openCreateWhiteboardModal('test');
+    await confirmCreateWhiteboard('My Board');
+    expect(openTab).toHaveBeenCalledWith('test/My Board.whiteboard');
   });
 
   describe('resetStore', () => {

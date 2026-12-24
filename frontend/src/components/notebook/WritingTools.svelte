@@ -57,6 +57,8 @@
   const TOOLS = '.writing, .selection-bar, .insert-menu, .wikilink-menu, .nb-head, .modal-overlay, [role="dialog"]';
 
   onMount(() => {
+    // The prop can already be empty when this is taken down.
+    const mine = editor;
     // A little later, and once for several: drawing a menu can take the focus
     // from the editor, and nothing may change in the middle of drawing.
     let waiting = false;
@@ -70,13 +72,13 @@
     };
     const onPointerDown = (e: PointerEvent): void => {
       const target = e.target as Element;
-      pressing = editor.view.dom.contains(target);
+      pressing = mine.view.dom.contains(target);
       if (!pressing && !target.closest(TOOLS)) setWriting(false);
     };
     // The bar comes when the press is over: it makes the page shorter, and
     // would slide under the pointer before the click arrives.
     const onPointerUp = (): void => {
-      if (pressing) setTimeout(() => !editor.isDestroyed && setWriting(true));
+      if (pressing) setTimeout(() => !mine.isDestroyed && setWriting(true));
       pressing = false;
     };
     const onPointerCancel = (): void => {
@@ -88,10 +90,10 @@
     const onKeydown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' && !isSlashMenuOpen() && !isWikilinkMenuOpen()) setWriting(false);
     };
-    const text = editor.view.dom;
-    editor.on('transaction', changed);
-    editor.on('focus', changed);
-    editor.on('blur', changed);
+    const text = mine.view.dom;
+    mine.on('transaction', changed);
+    mine.on('focus', changed);
+    mine.on('blur', changed);
     text.addEventListener('beforeinput', onInput);
     text.addEventListener('keydown', onKeydown, true);
     window.addEventListener('pointerdown', onPointerDown, true);
@@ -101,9 +103,9 @@
     window.addEventListener('resize', changed);
     return () => {
       setWriting(false);
-      editor.off('transaction', changed);
-      editor.off('focus', changed);
-      editor.off('blur', changed);
+      mine.off('transaction', changed);
+      mine.off('focus', changed);
+      mine.off('blur', changed);
       text.removeEventListener('beforeinput', onInput);
       text.removeEventListener('keydown', onKeydown, true);
       window.removeEventListener('pointerdown', onPointerDown, true);

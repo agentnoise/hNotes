@@ -294,6 +294,29 @@ const BOOK_SCREENS = [
     },
   },
   { name: 'settings-editor', url: COPPER, see: '#new-picture-label', open: openSection('Editor') },
+  { name: 'folder-more', url: COPPER, see: '.page-menu', open: (page) => page.click('.folder-tools button:has-text("More")') },
+  {
+    name: 'phone-folder-more',
+    url: COPPER,
+    see: '.page-menu',
+    width: 390,
+    open: async (page) => {
+      await page.click('.nb-back');
+      await page.click('.folder-tools button:has-text("More")');
+    },
+  },
+  {
+    name: 'folder-drop',
+    url: COPPER,
+    see: '.drop__here',
+    open: (page) =>
+      page.evaluate(() => {
+        const data = new DataTransfer();
+        data.items.add(new File([''], 'a.md'));
+        document.querySelector('.folder-page').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
+      }),
+  },
+  { name: 'journal-tools', url: `/notes/Journal/Daily/${DAY}.md`, see: '.journal-page .folder-tools' },
   { name: 'selected', url: LAMP_NOTE, see: '.selection-bar', open: selectWord },
   {
     name: 'insert',
@@ -563,7 +586,7 @@ async function checkBook(browser, origin, cookie, storage) {
     };
     await make('Recipes', '.tab-new');
     await page.waitForSelector('.tab--folder.tab--on:has-text("Recipes")');
-    await make('Bread', '.folder-page__new button:has-text("New folder")');
+    await make('Bread', '.folder-tools button:has-text("New folder")');
     await page.waitForSelector('.folder-page .trail:has-text("Recipes")');
     await page.click('.tab--folder:has-text("Learning")');
     await page.click('.entry:has-text("Copper")');
@@ -583,7 +606,7 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('New note opens its window over the book', async () => {
     if (await page.locator('.leaf').count()) await page.keyboard.press('Escape');
     await gone(page, '.leaf');
-    await page.click('.folder-page__new button:has-text("New note")');
+    await page.click('.folder-tools button:has-text("New note")');
     const box = await page.locator('.modal-dialog').boundingBox();
     await page.waitForFunction(() => document.activeElement?.closest('.modal-dialog'));
     await page.keyboard.press('Escape');
@@ -1246,6 +1269,34 @@ async function checkBook(browser, origin, cookie, storage) {
     await top.click('[aria-labelledby="new-picture-label"] button:has-text("Off")');
     await top.waitForTimeout(1000);
     await top.context().close();
+  });
+  await step('Files are uploaded and dropped into the folder on the left page, and More has the rest', async () => {
+    const adding = await open({ viewport: { width: 1280, height: 860 } });
+    const [chooser] = await Promise.all([adding.waitForEvent('filechooser'), adding.click('.folder-tools button:has-text("Upload")')]);
+    await chooser.setFiles({ name: 'Solder.md', mimeType: 'text/markdown', buffer: Buffer.from('# Solder') });
+    await adding.waitForSelector('.folder-page .entry:has-text("Solder")');
+    await adding.click('.modal-dialog button:has-text("OK")');
+    await gone(adding, '.modal-dialog');
+    await adding.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['# Rivets'], 'Rivets.md', { type: 'text/markdown' }));
+      const list = document.querySelector('.folder-page__list');
+      for (const type of ['dragover', 'drop']) list.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    });
+    await adding.waitForSelector('.folder-page .entry:has-text("Rivets")');
+    await adding.click('.modal-dialog button:has-text("OK")');
+    await gone(adding, '.modal-dialog');
+    for (const type of ['database', 'whiteboard']) {
+      await adding.click('.folder-tools button:has-text("More")');
+      await adding.click(`.page-menu__item:has-text("New ${type}")`);
+      await adding.locator('.modal-dialog input[type="text"]').first().fill(`Tubes ${type}`);
+      await adding.locator('.modal-dialog .btn-confirm').click();
+      await adding.waitForURL((u) => new RegExp(`^/${type}s/Learning/Tubes.${type}`, 'i').test(decodeURIComponent(u.pathname)));
+      await adding.waitForSelector(type === 'database' ? '.nb-page .db-toolbar' : '.nb-page canvas');
+      await adding.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    }
+    await adding.waitForSelector('.folder-page .entry:has-text("tubes-database")');
+    await adding.context().close();
   });
   return problems;
 }

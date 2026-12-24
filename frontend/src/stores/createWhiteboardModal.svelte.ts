@@ -8,14 +8,15 @@
  */
 
 import { createWhiteboard } from './whiteboard.svelte';
-import { navigateToWhiteboard } from './router.svelte';
+import { openTab } from './tabs.svelte';
 import { createCanvasModalStore } from './canvasModalStore.svelte';
 
 const store = createCanvasModalStore({
   defaultName: 'Untitled Whiteboard',
   extension: 'whiteboard',
   create: createWhiteboard,
-  navigate: navigateToWhiteboard,
+  // The open tab decides what is shown, and sets the address.
+  navigate: (path) => openTab(path),
 });
 
 export function getIsOpen(): boolean {

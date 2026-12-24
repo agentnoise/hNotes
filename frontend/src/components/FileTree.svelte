@@ -16,7 +16,6 @@
   import MultiSelectActionBar from './MultiSelectActionBar.svelte';
   import ThemeToggle from '@components/ThemeToggle.svelte';
   import WorkspaceSwitcher from '@components/WorkspaceSwitcher.svelte';
-  import { startImport } from '@stores/import.svelte';
   import {
     setQuery as setSearchQuery,
     getQuery as getSearchQuery,
@@ -30,16 +29,14 @@
   } from '@stores/search.svelte';
   import SearchResult from '@components/SearchResult.svelte';
   import type { SearchResult as SearchResultType } from '@app-types/index';
-  import { getActiveWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import { getWorkspaces } from '@stores/workspaceStore.svelte';
   import { openOrCreateDailyNote } from '@stores/dailyNote.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
-  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload, IMPORTABLE_ACCEPT } from '@utils/filePicker';
-  import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
-  import { detectSiyuanExport, convertSiyuanZip, debugConversionResult } from '@utils/siyuanConverter';
-  import { exportWorkspace } from '@api/client';
+  import { isExternalFileDrag, readFilesFromDataTransfer } from '@utils/filePicker';
+  import { exportZip, importFiles, importFolder, importInto, importZip } from '@utils/transferFiles';
   import { restoreItem } from '@stores/trash.svelte';
   import { getIsImporting } from '@stores/import.svelte';
   import Package from 'lucide-svelte/icons/package';
@@ -318,73 +315,10 @@
     showNewMenu = false;
   }
 
-  async function handleImportFiles(): Promise<void> {
+  /** Runs what was chosen in the menu, on the top level. */
+  function atTop(run: (folder: string) => Promise<void>): void {
     showNewMenu = false;
-    const files = await openFilePicker({ accept: IMPORTABLE_ACCEPT, multiple: true });
-    if (files.length === 0) return;
-    const root = getActiveWorkspace()?.root_path;
-    await startImport(files, '.', root);
-  }
-
-  async function handleImportFolder(): Promise<void> {
-    showNewMenu = false;
-    const files = await openFilePicker({ directory: true });
-    if (files.length === 0) return;
-    const root = getActiveWorkspace()?.root_path;
-    await startImport(files, '.', root);
-  }
-
-  async function handleImportZip(): Promise<void> {
-    showNewMenu = false;
-    const zipFiles = await openFilePicker({ accept: '.zip', multiple: false });
-    if (zipFiles.length === 0) return;
-    const zipFile = zipFiles[0];
-    try {
-      const buffer = await zipFile.arrayBuffer();
-      const entries = listZipEntries(buffer);
-      const exportType = detectSiyuanExport(entries);
-      const root = getActiveWorkspace()?.root_path;
-
-      if (exportType === 'siyuan') {
-        showToast('Converting SiYuan export...');
-        const result = await convertSiyuanZip(buffer, '');
-        debugConversionResult(result);
-        if (result.files.length === 0) {
-          showToast('No convertible content found in SiYuan export');
-          return;
-        }
-        if (result.warnings.length > 0) {
-          console.warn('SiYuan import warnings:', result.warnings);
-        }
-        showToast(`Converted ${result.noteCount} notes, ${result.databaseCount} databases, ${result.assetCount} images`);
-        await startImport(result.files, '.', root, true);
-      } else {
-        const mdFiles = extractMarkdownFiles(buffer);
-        if (mdFiles.length === 0) {
-          showToast('No markdown files found in ZIP archive');
-          return;
-        }
-        await startImport(mdFiles, '.', root);
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not read ZIP file');
-    }
-  }
-
-  async function handleExportZip(path?: string): Promise<void> {
-    showNewMenu = false;
-    const root = getActiveWorkspace()?.root_path;
-    try {
-      const blob = await exportWorkspace(root, path);
-      // Determine download filename
-      const filename = path
-        ? `${path.trim().replace(/\/+$/, '').split('/').pop() || 'export'}-export.zip`
-        : 'workspace-export.zip';
-      triggerBlobDownload(blob, filename);
-      showToast('Export complete');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Export failed');
-    }
+    void run('');
   }
 
   let dragCounter = $state(0);
@@ -419,10 +353,7 @@
     showDropOverlay = false;
     if (!e.dataTransfer || !isExternalFileDrag(e.dataTransfer)) return;
 
-    const files = await readFilesFromDataTransfer(e.dataTransfer);
-    if (files.length === 0) return;
-    const root = getActiveWorkspace()?.root_path;
-    await startImport(files, '.', root);
+    await importInto(await readFilesFromDataTransfer(e.dataTransfer), '');
   }
 </script>
 
@@ -513,17 +444,17 @@
                 <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
               </button>
               <div class="menu-separator"></div>
-              <button class="menu-item" onclick={handleImportFiles}>
+              <button class="menu-item" onclick={() => atTop(importFiles)}>
                 <Upload size={14} strokeWidth={1.75} /> Import Files
               </button>
-              <button class="menu-item" onclick={handleImportFolder}>
+              <button class="menu-item" onclick={() => atTop(importFolder)}>
                 <FolderInput size={14} strokeWidth={1.75} /> Import Folder
               </button>
-              <button class="menu-item" onclick={handleImportZip}>
+              <button class="menu-item" onclick={() => atTop(importZip)}>
                 <Package size={14} strokeWidth={1.75} /> Import from ZIP
               </button>
               <div class="menu-separator"></div>
-              <button class="menu-item" onclick={() => handleExportZip()}>
+              <button class="menu-item" onclick={() => atTop(exportZip)}>
                 <Download size={14} strokeWidth={1.75} /> Export as ZIP
               </button>
             </div>
