@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getContext } from 'svelte';
   import type { FileNode } from '@app-types/index';
   import {
     isExpanded,
@@ -88,6 +89,7 @@
   }
 
   let { node, depth = 0 }: Props = $props();
+  const treeOpen = getContext<(() => ((node: FileNode) => void) | undefined) | undefined>('file-tree-open');
 
   let renaming = $state(false);
   let renameValue = $state('');
@@ -221,7 +223,10 @@
     // Always record the last clicked path as the Shift+Click anchor
     setLastClickedPath(node.path);
 
-    if (isFolder) {
+    const open = treeOpen?.();
+    if (open) {
+      open(node);
+    } else if (isFolder) {
       toggleExpanded(node.path);
       // Open (or auto-create) the folder's overview note
       ensureOverviewNote(node, { preview: true });

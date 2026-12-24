@@ -10,9 +10,10 @@ The choice is for this device only, so your phone and your computer can differ. 
 
 ## Find your way
 
-- **Folder tabs** open a folder on the left page. The arrow beside a subfolder unfolds it in place.
+- **Folder tabs** open the folder's page on the left. The arrow beside a subfolder unfolds it in place.
+- **New folder:** the **+** under the folder tabs makes a main folder. **New note** and **New folder** on a folder's page add to that folder.
 - **Today** opens the [Today](Today.md) page.
-- **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. `Esc` folds it away.
+- **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. Choose a folder or a note and it opens as it does from its tab. `Esc` folds Contents away.
 - **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the chat.
 - **Previous page** and **Next page** go through the notes in one folder.
 - **Use both pages** gives a note the whole book, with its headings beside it.

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
+  import type { FileNode } from '@app-types/index';
   import {
     getTree,
     isLoading,
@@ -57,8 +58,12 @@
   interface Props {
     /** Show the search field. The Notebook layout has its own, always visible. */
     showSearch?: boolean;
+    /** Opens what is clicked, in place of the tree's own way: the Notebook
+     *  layout turns to the folder's page. */
+    onOpen?: (node: FileNode) => void;
   }
-  let { showSearch = true }: Props = $props();
+  let { showSearch = true, onOpen }: Props = $props();
+  setContext('file-tree-open', () => onOpen);
 
   /** Whether to show the ⌘ glyph (macOS) vs "Ctrl" (everywhere else)
    *  in the keyboard hint on the search bar. Guarded for SSR so

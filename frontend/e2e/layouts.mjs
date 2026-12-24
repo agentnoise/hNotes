@@ -508,6 +508,44 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.keyboard.press('Enter');
     await at(page, 'Copper.md');
   });
+  await step('A folder or a note chosen in Contents opens as from its tab', async () => {
+    const shows = async (folder, end) => {
+      await at(page, end);
+      await gone(page, '.leaf');
+      await page.waitForSelector(`.folder-page__name:text-is("${folder}")`);
+    };
+    const pick = async (name) => {
+      await page.click('.tab:has-text("Contents")');
+      await page.locator(`.leaf .name-btn:text-is("${name}")`).click();
+    };
+    await pick('Projects');
+    await shows('Projects', '.Projects.md');
+    await page.click('.tab--folder:has-text("Learning")');
+    await shows('Learning', '.Learning.md');
+    await pick('Garden log');
+    await shows('Learning', 'Garden log.md');
+    await page.waitForSelector('.entry--on:has-text("Garden log")');
+    // Chosen again while it is open already.
+    await pick('Garden log');
+    await shows('Learning', 'Garden log.md');
+  });
+  await step('Folders are made from the edge and from a folder, and the book turns to them', async () => {
+    const make = async (name, button) => {
+      await page.click(button);
+      await page.waitForSelector('.modal-dialog:has-text("older")');
+      await page.locator('.modal-dialog input[type="text"]').first().fill(name);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector(`.folder-page__name:text-is("${name}")`);
+      await gone(page, '.modal-dialog');
+    };
+    await make('Recipes', '.tab-new');
+    await page.waitForSelector('.tab--folder.tab--on:has-text("Recipes")');
+    await make('Bread', '.folder-page__new button:has-text("New folder")');
+    await page.waitForSelector('.folder-page .trail:has-text("Recipes")');
+    await page.click('.tab--folder:has-text("Learning")');
+    await page.click('.entry:has-text("Copper")');
+    await at(page, 'Copper.md');
+  });
   await step('A menu in Contents opens at the pointer', async () => {
     await page.click('.tab:has-text("Contents")');
     await page.locator('.leaf .file-tree').waitFor();
@@ -522,7 +560,7 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('New note opens its window over the book', async () => {
     if (await page.locator('.leaf').count()) await page.keyboard.press('Escape');
     await gone(page, '.leaf');
-    await page.click('.folder-page__new');
+    await page.click('.folder-page__new button:has-text("New note")');
     const box = await page.locator('.modal-dialog').boundingBox();
     await page.waitForFunction(() => document.activeElement?.closest('.modal-dialog'));
     await page.keyboard.press('Escape');
