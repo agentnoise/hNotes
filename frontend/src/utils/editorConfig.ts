@@ -32,7 +32,17 @@ import { ImagePaste } from '@utils/imagePaste';
 import { ImageDrop } from '@utils/imageDrop';
 
 /** Shared lowlight instance for syntax highlighting in code blocks */
-const lowlight = createLowlight(common);
+const lowlight = withUnknown(createLowlight(common));
+
+/** The code block extension also tries languages that only highlight.js has
+ *  ("gcode"), and lowlight throws for those: guess, as for any other name. */
+function withUnknown(base: ReturnType<typeof createLowlight>): ReturnType<typeof createLowlight> {
+  return {
+    ...base,
+    highlight: (language, value, options) =>
+      base.registered(language) ? base.highlight(language, value, options) : base.highlightAuto(value, options),
+  };
+}
 
 /** Callback type for editor content changes */
 export type ContentChangeCallback = (markdown: string) => void;

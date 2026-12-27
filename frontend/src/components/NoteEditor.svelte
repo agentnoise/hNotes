@@ -14,7 +14,7 @@
   import SlashInsertMenu from '@components/notebook/SlashInsertMenu.svelte';
   import WritingTools from '@components/notebook/WritingTools.svelte';
   import { isNotebookLayout } from '@stores/layout.svelte';
-  import { getBannerAction, setBannerAction } from '@stores/notebook.svelte';
+  import { getBannerAction, setBannerAction, staysInList } from '@stores/notebook.svelte';
   import { trackOutline } from '@stores/noteOutline.svelte';
   import MarginAsk from '@components/notebook/MarginAsk.svelte';
   import { getIsConfigured as isAiConfigured } from '@stores/aiConfig.svelte';
@@ -87,6 +87,7 @@
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
   import { createBannerModalHandlers } from '@hooks/useNoteBannerModals';
   import { setLogEditor, clearLogEditor } from '@stores/logToProject.svelte';
+  import { trackOpenNote } from '@utils/openNotes';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
@@ -309,6 +310,17 @@
     }
   });
 
+  // Something else may add to the open note (a slip kept in today's note).
+  $effect(() => {
+    if (!editingPath) return;
+    return trackOpenNote(editingPath, {
+      flush: flushAutoSave,
+      reload: async () => {
+        if (getSaveStatus() === 'saved') await handleReload();
+      },
+    });
+  });
+
   // When the selected note changes, save cursor position for the current note
   // BEFORE switchNote() SYNCHRONOUSLY clears editingPath.
   $effect(() => {
@@ -409,7 +421,7 @@
           // Android that command focuses the DOM synchronously, whose focus
           // event dispatches first and leaves the command's own transaction
           // stale ("Applying a mismatched transaction"; TipTap 3.27).
-          newEditor.view.focus();
+          if (!staysInList(path)) newEditor.view.focus();
           // §53 Phase 2a-bis: a pending "go to source" click (from QueryEmbed)
           // takes precedence over the saved cursor — place the cursor on the
           // target line and scroll it into view. The pending target is
@@ -682,7 +694,7 @@
       </div>
     </div>
     {#if isNotebookLayout()}
-      {#key editor}<WritingTools {editor} {saveStatus} />{/key}
+      {#key editor}<WritingTools {editor} />{/key}
     {/if}
   {:else if selectedPath}
     <div class="note-editor__loading">

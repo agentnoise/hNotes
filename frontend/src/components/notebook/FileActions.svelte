@@ -21,8 +21,9 @@
     /** The open note, for the Delete key; null when it is another kind of page. */
     note: string | null;
     /** Called before the open page goes, to turn to its folder instead of to
-     *  whichever other page happens to be open. */
-    onLeave: (gone: string) => Promise<void>;
+     *  whichever other page happens to be open. `inList` when the highlight is
+     *  to stay in the list. */
+    onLeave: (gone: string, inList: boolean) => Promise<void>;
     /** The folders with a tab: a tab's menu moves it among these. */
     tabs: string[];
   }
@@ -36,6 +37,10 @@
 
   let value = $state('');
   let input: HTMLInputElement | null = $state(null);
+  // Asked from a menu, there is no highlight to move.
+  $effect(() => {
+    if (!question) after = null;
+  });
   $effect(() => {
     if (question?.ask !== 'rename') return;
     value = name;
@@ -55,14 +60,34 @@
     else if (open) openTab(moved);
   }
 
+  /** Where the highlight goes when the line it is on goes to the trash. */
+  let after: { path: string; list: string } | null = null;
+
+  function lineAfter(row: HTMLElement): typeof after {
+    const list = ['.folder-page', '.journal-page', '.contents'].find((sel) => row.closest(sel));
+    if (!list) return null;
+    const gone = row.dataset.file!;
+    const paths = [...row.closest(list)!.querySelectorAll<HTMLElement>('[data-file]')].map((r) => r.dataset.file!);
+    const rest = (all: string[]): string | undefined => all.find((p) => p !== gone && !p.startsWith(`${gone}/`));
+    const at = paths.lastIndexOf(gone);
+    const path = rest(paths.slice(at + 1)) ?? rest(paths.slice(0, at).reverse());
+    return path ? { path, list } : null;
+  }
+
   async function trash(): Promise<void> {
     if (!question) return;
     const { path } = question;
     const gone = name;
+    const next = after; // closing the question clears it
     closeFileQuestion();
     const open = getActiveTab();
-    if (open === path || open?.startsWith(`${path}/`)) await onLeave(path);
+    if (open === path || open?.startsWith(`${path}/`)) await onLeave(path, next !== null);
     const id = await deleteNode(path);
+    if (next && id) {
+      await tick();
+      const row = document.querySelector<HTMLElement>(`${next.list} [data-file="${CSS.escape(next.path)}"]`);
+      (row?.matches('button') ? row : row?.querySelector<HTMLElement>('button'))?.focus();
+    }
     if (id) showToast(`${gone} moved to the trash.`, async () => { await restoreItem(id); });
     else showToast(getError() ?? 'Could not move it to the trash.');
   }
@@ -81,6 +106,7 @@
       if (!path) return;
       e.preventDefault();
       askTrash(path, row?.dataset.kind === 'folder');
+      after = row ? lineAfter(row) : null;
     }
     window.addEventListener('keydown', onKeydown);
     return () => {

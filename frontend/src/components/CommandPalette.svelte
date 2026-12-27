@@ -10,6 +10,14 @@
   let selected = $state(0);
   let inputEl = $state<HTMLInputElement | null>(null);
 
+  /** Where the cursor was, to give it back. */
+  const before = document.activeElement as HTMLElement | null;
+
+  function close(): void {
+    closeCommandPalette();
+    before?.focus({ preventScroll: true });
+  }
+
   const results = $derived(filterCommands(query));
 
   // Keep the selection in range as the list changes.
@@ -23,14 +31,14 @@
   });
 
   function run(command: Command): void {
-    closeCommandPalette();
+    close();
     command.run();
   }
 
   function onKeydown(e: KeyboardEvent): void {
     if (e.key === 'Escape') {
       e.preventDefault();
-      closeCommandPalette();
+      close();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (results.length) selected = (selected + 1) % results.length;
@@ -45,7 +53,7 @@
   }
 
   function onOverlayClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget) closeCommandPalette();
+    if (e.target === e.currentTarget) close();
   }
 </script>
 

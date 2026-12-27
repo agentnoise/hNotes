@@ -1,20 +1,18 @@
 <script lang="ts">
   /**
-   * WritingTools — the formatting tools of the Notebook layout: a bar at the
-   * foot of the page while you write, and a small one over selected text. The
-   * counterpart of EditorToolbar (Classic).
+   * WritingTools — the formatting tools of the Notebook layout: the menus of
+   * the buttons at the foot of the page (PageFoot), and a small bar over
+   * selected text. The counterpart of EditorToolbar (Classic).
    */
   import { onMount } from 'svelte';
   import { TextSelection } from '@tiptap/pm/state';
   import type { Editor } from '@tiptap/core';
   import EditorLinkDialog from '@components/EditorLinkDialog.svelte';
+  import FormatMenu, { type FormatItem } from '@components/notebook/FormatMenu.svelte';
   import InsertMenu from '@components/notebook/InsertMenu.svelte';
-  import { getAskAction, isWriting, setWriting } from '@stores/notebook.svelte';
+  import { getAskAction, getWritingTools, setWritingTools, type WritingTools } from '@stores/notebook.svelte';
   import { quoteInChat } from '@stores/aiChatPanel.svelte';
-  import { getIsOpen as isSlashMenuOpen } from '@stores/slashMenu.svelte';
-  import { getIsOpen as isWikilinkMenuOpen } from '@stores/wikilinkMenu.svelte';
-  import type { SaveStatus } from '@stores/noteEditor.svelte';
-  import { INSERT_KEYS, insertButtonItems, insertColumns, insertItems, stepInGrid, type InsertItem } from '@utils/insertMenu';
+  import { INSERT_KEYS, insertButtonItems, insertColumns, stepInGrid, type InsertItem } from '@utils/insertMenu';
   import Bold from 'lucide-svelte/icons/bold';
   import Italic from 'lucide-svelte/icons/italic';
   import Highlighter from 'lucide-svelte/icons/highlighter';
@@ -26,11 +24,7 @@
   import Strikethrough from 'lucide-svelte/icons/strikethrough';
   import Code from 'lucide-svelte/icons/code';
   import SquareCode from 'lucide-svelte/icons/square-code';
-  import Info from 'lucide-svelte/icons/info';
-  import Minus from 'lucide-svelte/icons/minus';
-  import MessageCircle from 'lucide-svelte/icons/message-circle';
-  import ImageIcon from 'lucide-svelte/icons/image';
-  import Table2 from 'lucide-svelte/icons/table-2';
+  import Type from 'lucide-svelte/icons/type';
   import ListOrdered from 'lucide-svelte/icons/list-ordered';
   import List from 'lucide-svelte/icons/list';
   import ListChecks from 'lucide-svelte/icons/list-checks';
@@ -38,9 +32,8 @@
 
   interface Props {
     editor: Editor;
-    saveStatus: SaveStatus;
   }
-  let { editor, saveStatus }: Props = $props();
+  let { editor }: Props = $props();
 
   /** Goes up with every change in the editor, which is not reactive itself. */
   let version = $state(0);
@@ -49,13 +42,6 @@
 
   const is = (name: string, attributes?: Record<string, unknown>): boolean =>
     version >= 0 && editor.isActive(name, attributes);
-
-  const STATUS: Partial<Record<SaveStatus, string>> = { unsaved: 'Not saved yet', saving: 'Saving', saved: 'Saved' };
-
-  // --- While you write ---
-
-  /** Parts that belong to writing, though they are not the text itself. */
-  const TOOLS = '.writing, .selection-bar, .margin-ask, .insert-menu, .wikilink-menu, .nb-head, .modal-overlay, [role="dialog"]';
 
   onMount(() => {
     // The prop can already be empty when this is taken down.
@@ -72,62 +58,53 @@
       });
     };
     const onPointerDown = (e: PointerEvent): void => {
-      const target = e.target as Element;
-      pressing = mine.view.dom.contains(target);
-      if (!pressing && !target.closest(TOOLS)) setWriting(false);
+      pressing = mine.view.dom.contains(e.target as Element);
     };
-    // The bar comes when the press is over: it makes the page shorter, and
-    // would slide under the pointer before the click arrives.
     const onPointerUp = (): void => {
-      if (pressing) setTimeout(() => !mine.isDestroyed && setWriting(true));
+      if (pressing) changed();
       pressing = false;
     };
-    const onPointerCancel = (): void => {
-      pressing = false;
+    // A phone's keyboard makes the page shorter: keep the cursor in view.
+    const page = mine.view.dom.closest<HTMLElement>('.note-editor__content');
+    let height = page?.clientHeight ?? 0;
+    const onResize = (): void => {
+      if (!page || mine.isDestroyed) return;
+      const shorter = page.clientHeight < height - 100;
+      height = page.clientHeight;
+      if (!shorter || !mine.isFocused) return;
+      const under = mine.view.coordsAtPos(mine.state.selection.head).bottom + 12 - page.getBoundingClientRect().bottom;
+      if (under > 0) page.scrollTop += under;
     };
-    const onInput = (): void => setWriting(true);
-    // Before the editor sees the key: it takes every Escape, and closes its
-    // menus with it.
-    const onKeydown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && !isSlashMenuOpen() && !isWikilinkMenuOpen()) setWriting(false);
+    const resized = page && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    if (page) resized?.observe(page);
+
+    const tools: WritingTools = {
+      get open() {
+        return menu;
+      },
+      toggle,
     };
-    const text = mine.view.dom;
+    setWritingTools(tools);
     mine.on('transaction', changed);
     mine.on('focus', changed);
     mine.on('blur', changed);
-    text.addEventListener('beforeinput', onInput);
-    text.addEventListener('keydown', onKeydown, true);
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('pointerup', onPointerUp, true);
-    window.addEventListener('pointercancel', onPointerCancel, true);
+    window.addEventListener('pointercancel', onPointerUp, true);
     window.addEventListener('scroll', changed, true);
     window.addEventListener('resize', changed);
     return () => {
-      setWriting(false);
+      resized?.disconnect();
+      if (getWritingTools() === tools) setWritingTools(null);
       mine.off('transaction', changed);
       mine.off('focus', changed);
       mine.off('blur', changed);
-      text.removeEventListener('beforeinput', onInput);
-      text.removeEventListener('keydown', onKeydown, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointerup', onPointerUp, true);
-      window.removeEventListener('pointercancel', onPointerCancel, true);
+      window.removeEventListener('pointercancel', onPointerUp, true);
       window.removeEventListener('scroll', changed, true);
       window.removeEventListener('resize', changed);
     };
-  });
-
-  // The bar can be taller than what was at the foot of the page, and must not
-  // cover the line that was clicked.
-  $effect(() => {
-    if (!isWriting()) return;
-    const frame = requestAnimationFrame(() => {
-      const page = editor.isDestroyed ? null : editor.view.dom.closest('.note-editor__content');
-      if (!page || !editor.isFocused) return;
-      const under = editor.view.coordsAtPos(editor.state.selection.head).bottom + 8 - page.getBoundingClientRect().bottom;
-      if (under > 0 && under < 80) page.scrollTop += under;
-    });
-    return () => cancelAnimationFrame(frame);
   });
 
   // --- Over selected text ---
@@ -173,25 +150,51 @@
     run();
   }
 
-  // --- The Insert button ---
+  // --- The menus at the foot of the page ---
 
-  let insertButton: HTMLButtonElement | null = $state(null);
-  let insert = $state.raw<InsertItem[] | null>(null);
+  let menu = $state<'format' | 'insert' | null>(null);
+  let button: HTMLElement | null = $state(null);
+  let byKey = $state(false);
   let picked = $state(0);
+  const insert = $derived(menu === 'insert' ? insertButtonItems() : null);
 
-  function openInsert(): void {
+  function toggle(next: 'format' | 'insert', from: HTMLElement, key: boolean): void {
+    button = from;
+    byKey = key;
     picked = 0;
-    insert = insert ? null : insertButtonItems();
+    menu = menu === next ? null : next;
+  }
+
+  const formats = $derived<FormatItem[]>([
+    ...([1, 2, 3] as const).map((level) => ({
+      label: `Heading ${level}`,
+      icon: [Heading1, Heading2, Heading3][level - 1],
+      on: is('heading', { level }),
+      run: () => editor.chain().focus().toggleHeading({ level }).run(),
+    })),
+    { label: 'Plain text', icon: Type, on: false, run: () => editor.chain().focus().clearNodes().unsetAllMarks().run() },
+    { label: 'Bold', icon: Bold, on: is('bold'), run: () => editor.chain().focus().toggleBold().run() },
+    { label: 'Italic', icon: Italic, on: is('italic'), run: () => editor.chain().focus().toggleItalic().run() },
+    { label: 'Underline', icon: Underline, on: is('underline'), run: () => editor.chain().focus().toggleUnderline().run() },
+    { label: 'Strikethrough', icon: Strikethrough, on: is('strike'), run: () => editor.chain().focus().toggleStrike().run() },
+    { label: 'Highlight', icon: Highlighter, on: is('highlight'), run: () => editor.chain().focus().toggleHighlight().run() },
+    { label: 'Link', icon: Link, on: is('link'), run: openLink },
+    { label: 'Code in the text', icon: Code, on: is('code'), run: () => editor.chain().focus().toggleCode().run() },
+    { label: 'Block of code', icon: SquareCode, on: is('codeBlock'), run: () => editor.chain().focus().toggleCodeBlock().run() },
+    { label: 'List', icon: List, on: is('bulletList'), run: () => editor.chain().focus().toggleBulletList().run() },
+    { label: 'Numbered list', icon: ListOrdered, on: is('orderedList'), run: () => editor.chain().focus().toggleOrderedList().run() },
+    { label: 'Checklist', icon: ListChecks, on: is('taskList'), run: () => editor.chain().focus().toggleTaskList().run() },
+    { label: 'Quote', icon: Quote, on: is('blockquote'), run: () => editor.chain().focus().toggleBlockquote().run() },
+  ]);
+
+  function runFormat(item: FormatItem): void {
+    menu = null;
+    withFocus(item.run);
   }
 
   function runInsert(index: number): void {
     const item = insert?.[index];
-    insert = null;
-    if (item) insertAtCaret(item);
-  }
-
-  function insertById(id: string): void {
-    const item = insertItems('').find((i) => i.id === id);
+    menu = null;
     if (item) insertAtCaret(item);
   }
 
@@ -206,8 +209,12 @@
     if (!insert) return;
     if (INSERT_KEYS.includes(e.key)) picked = stepInGrid(insert, insertColumns(), picked, e.key);
     else if (e.key === 'Enter') runInsert(picked);
-    else if (e.key === 'Escape') insert = null;
-    else return;
+    else if (e.key === 'Escape') menu = null;
+    else {
+      // Typing goes on in the note.
+      if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) menu = null;
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
   }
@@ -226,59 +233,15 @@
   {@render tool('Link', Link, is('link'), openLink)}
 {/snippet}
 
-{#if isWriting()}
-  <div class="writing" role="toolbar" aria-label="Formatting">
-    <div class="writing__tools">
-      <div class="writing__group">
-        {@render tool('Heading 1', Heading1, is('heading', { level: 1 }), () => editor.chain().focus().toggleHeading({ level: 1 }).run())}
-        {@render tool('Heading 2', Heading2, is('heading', { level: 2 }), () => editor.chain().focus().toggleHeading({ level: 2 }).run())}
-        {@render tool('Heading 3', Heading3, is('heading', { level: 3 }), () => editor.chain().focus().toggleHeading({ level: 3 }).run())}
-      </div>
-      <div class="writing__group">
-        {@render marks()}
-        {@render tool('Underline', Underline, is('underline'), () => editor.chain().focus().toggleUnderline().run())}
-        {@render tool('Strikethrough', Strikethrough, is('strike'), () => editor.chain().focus().toggleStrike().run())}
-        {@render tool('Code in the text', Code, is('code'), () => editor.chain().focus().toggleCode().run())}
-      </div>
-      <div class="writing__group">
-        {@render tool('List', List, is('bulletList'), () => editor.chain().focus().toggleBulletList().run())}
-        {@render tool('Numbered list', ListOrdered, is('orderedList'), () => editor.chain().focus().toggleOrderedList().run())}
-        {@render tool('Checklist', ListChecks, is('taskList'), () => editor.chain().focus().toggleTaskList().run())}
-      </div>
-      <div class="writing__group">
-        {@render tool('Quote', Quote, is('blockquote'), () => editor.chain().focus().toggleBlockquote().run())}
-        {@render tool('Callout', Info, null, () => insertById('callout'))}
-        {@render tool('Block of code', SquareCode, is('codeBlock'), () => editor.chain().focus().toggleCodeBlock().run())}
-        {@render tool('Line', Minus, null, () => insertById('horizontalRule'))}
-      </div>
-      <div class="writing__group">
-        {@render tool('Picture', ImageIcon, null, () => insertById('image'))}
-        {@render tool('Table', Table2, null, () => insertById('table'))}
-      </div>
-      {#if getAskAction()}
-        <div class="writing__group">
-          <button type="button" class="nb-icon" aria-label="Ask about this paragraph" title="Ask about this paragraph" onclick={() => getAskAction()?.()}>
-            <MessageCircle size={18} strokeWidth={2} />
-          </button>
-        </div>
-      {/if}
-    </div>
-    <span class="writing__status" aria-live="polite">{STATUS[saveStatus] ?? ''}</span>
-    <button
-      bind:this={insertButton}
-      type="button"
-      class="writing__insert"
-      class:writing__insert--open={insert}
-      aria-haspopup="listbox"
-      aria-expanded={insert !== null}
-      onclick={openInsert}
-      onkeydown={onInsertKeydown}>Insert</button
-    >
-  </div>
+<!-- The editor keeps the focus while the Insert menu is open. -->
+<svelte:window onkeydowncapture={onInsertKeydown} />
+
+{#if menu === 'format' && button}
+  <FormatMenu items={formats} anchor={button} {byKey} onPick={runFormat} onClose={() => (menu = null)} />
 {/if}
 
 {#if insert}
-  <InsertMenu items={insert} selected={picked} anchor={insertButton} onPick={runInsert} onHover={(i) => (picked = i)} onClose={() => (insert = null)} />
+  <InsertMenu items={insert} selected={picked} anchor={button} onPick={runInsert} onHover={(i) => (picked = i)} onClose={() => (menu = null)} />
 {/if}
 
 {#if bar}
@@ -317,67 +280,6 @@
 />
 
 <style>
-  .writing {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    box-sizing: border-box;
-    min-height: 48px;
-    margin: 0 28px;
-    padding: 6px 0;
-    border-top: 1px solid var(--color-border-primary);
-  }
-
-  /* A second row when they don't fit in one, group by group. */
-  .writing__tools {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 14px;
-    min-width: 0;
-    margin-left: -6px;
-  }
-
-  .writing__group {
-    flex: none;
-    display: flex;
-    gap: 2px;
-  }
-
-  .writing__insert {
-    flex: none;
-    height: 34px;
-    padding: 0 12px;
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 6px;
-    background: none;
-    color: var(--color-text-primary);
-    font-size: 15px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .writing__insert:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .writing__insert--open,
-  .writing__insert--open:hover {
-    background: var(--color-text-primary);
-    color: var(--color-surface-primary);
-  }
-
-  /* As wide as its longest text, so the tools stay where they are. */
-  .writing__status {
-    flex: none;
-    min-width: 88px;
-    margin-left: auto;
-    text-align: right;
-    font-size: 14.5px;
-    color: var(--color-text-secondary);
-    white-space: nowrap;
-  }
-
   .selection-bar {
     position: fixed;
     z-index: var(--z-index-dropdown);
@@ -407,35 +309,5 @@
 
   .selection-bar__ask:hover {
     background: var(--color-surface-hover);
-  }
-
-  @media (max-width: 480px) {
-    .writing {
-      gap: 6px;
-      margin: 0 12px;
-    }
-
-    /* One row to swipe through, as the keyboard leaves little room. The fade
-       says there is more. */
-    .writing__tools {
-      flex-wrap: nowrap;
-      gap: 10px;
-      padding-right: 24px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      mask-image: linear-gradient(to left, transparent, #000 28px);
-    }
-
-    .writing__group {
-      gap: 0;
-    }
-
-    .writing__status {
-      display: none;
-    }
-
-    .writing__insert {
-      margin-left: auto;
-    }
   }
 </style>

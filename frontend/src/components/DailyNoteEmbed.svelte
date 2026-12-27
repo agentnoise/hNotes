@@ -22,6 +22,7 @@
   import { openTab } from '@stores/tabs.svelte';
   import { resolveWikilinkClick } from '@stores/wikilinkCreate.svelte';
   import { refreshTags } from '@stores/tags.svelte';
+  import { trackOpenNote } from '@utils/openNotes';
   import { setLogEditor, clearLogEditor } from '@stores/logToProject.svelte';
 
   interface Props {
@@ -104,8 +105,22 @@
 
   void load();
 
+  // Something else may add to today's note (a slip kept in it).
+  const untrack = trackOpenNote(path, {
+    flush: async () => saver?.flush(),
+    reload: async () => {
+      if (status === 'conflict' || status === 'error') return;
+      if (editor) clearLogEditor(editor);
+      editor?.destroy();
+      editor = null;
+      status = 'idle';
+      await load();
+    },
+  });
+
   onDestroy(() => {
     destroyed = true;
+    untrack();
     // Leaving Today (e.g. to open this note in a tab): save what's pending.
     void saver?.flush();
     if (editor) clearLogEditor(editor);

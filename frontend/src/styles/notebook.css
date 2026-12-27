@@ -650,6 +650,12 @@
   word-spacing: normal;
 }
 
+/* The code theme's own gray is too dark to read. */
+[data-layout="notebook"] .hljs-comment,
+[data-layout="notebook"] .hljs-quote {
+  color: color-mix(in srgb, var(--color-code-text) 70%, var(--color-code-background));
+}
+
 /* Buttons and fields that name no typeface fall back to the browser's own. */
 [data-layout="notebook"] button,
 [data-layout="notebook"] input,
@@ -733,9 +739,14 @@
 }
 
 /* The page sits under the book's own line of links, so it needs less air. */
-[data-layout="notebook"] .nb-page .today__measure,
-[data-layout="notebook"] .nb-page .note-editor__measure {
+[data-layout="notebook"] .nb-page .today__measure {
   padding-top: 20px;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure {
+  padding-top: 8px;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .masthead {
+  margin-bottom: 14px;
 }
 
 /* Today: the note has the most room, and the lists are in TodayPlanner. */
@@ -818,12 +829,6 @@
   max-width: none;
   font-size: 40px;
   font-weight: 800;
-}
-[data-layout="notebook"] .nb-page .note-editor__measure .masthead .meta {
-  padding: 0;
-  border: none;
-  font-family: var(--font-ui);
-  font-size: 15px;
 }
 [data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror td,
 [data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror th {

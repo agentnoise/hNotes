@@ -12,6 +12,7 @@
   import FolderTitle from '@components/notebook/FolderTitle.svelte';
   import FolderTools from '@components/notebook/FolderTools.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
+  import { onFolderKeydown, type FolderKeys } from '@utils/listKeys';
   import { folderColor, folderContents, pageName } from '@utils/notebookPages';
 
   interface Props {
@@ -23,8 +24,9 @@
     onOpenPage: (path: string) => void;
     /** Called when a heading of the open note was chosen. */
     onGo: () => void;
+    keys: FolderKeys;
   }
-  let { folder, active, onOpenFolder, onOpenPage, onGo }: Props = $props();
+  let { folder, active, onOpenFolder, onOpenPage, onGo, keys }: Props = $props();
 
   const entries = $derived(folderContents(getTree(), folder));
   const name = $derived(folder ? pageName(`${folder}.md`) : (getActiveWorkspace()?.name ?? 'Notes'));
@@ -39,7 +41,8 @@
     <FolderTitle {folder} {name} />
 
     {#if entries.length}
-      <div class="folder-page__list">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="folder-page__list" onkeydown={(e) => onFolderKeydown(e, keys)}>
         <FolderEntries nodes={entries} {active} {onOpenFolder} {onOpenPage} {onGo} />
       </div>
     {:else if !isLoading()}

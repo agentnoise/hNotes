@@ -8,6 +8,12 @@
     await handleUndo();
   }
 
+  function onAlso(): void {
+    const run = toast?.also?.run; // Gone once the message is.
+    dismissToast();
+    run?.();
+  }
+
   function onDismiss(): void {
     dismissToast();
   }
@@ -22,6 +28,9 @@
     <span class="toast-message">{toast.message}</span>
     {#if toast.undoError}
       <span class="toast-error">{toast.undoError}</span>
+    {/if}
+    {#if toast.also}
+      <button class="toast-undo-btn" onclick={onAlso}>{toast.also.label}</button>
     {/if}
     {#if toast.onUndo}
       <button

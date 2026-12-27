@@ -22,7 +22,7 @@ These links give anyone who has them read access to the calendar, so hnotes keep
 
 ## In a note
 
-Add a code block with the language `calendar`. Either type ` ```calendar ` and press Enter, or make any code block and type `calendar` into the small language box in its top-right corner (it suggests the languages your plugins add). In markdown it's:
+Add a code block with the language `calendar`. Either type ` ```calendar ` and press Enter, or make any code block and choose `calendar` from the menu in its top-right corner (it lists the languages your plugins add). In markdown it's:
 
 ````
 ```calendar

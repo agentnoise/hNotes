@@ -28,6 +28,7 @@
   import { getActiveWorkspace, getActiveWorkspaceId, getWorkspaces, setActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { besideDays, chaptersOf, countPages, firstLines, journalLines, type Chapter, type JournalLine } from '@utils/contents';
   import { monthHeading } from '@utils/journal';
+  import { createNameJump, isLetter } from '@utils/listKeys';
   import { folderInk, folderOfTab } from '@utils/notebookPages';
   import ArrowRight from 'lucide-svelte/icons/arrow-right';
   import FileText from 'lucide-svelte/icons/file-text';
@@ -40,8 +41,10 @@
     onOpen: (node: FileNode) => void;
     onOpenPage: (tab: string) => void;
     onConversations: () => void;
+    /** With Enter: to the folder's page, and its list. */
+    onEnterFolder: (path: string) => void;
   }
-  let { active, onOpen, onOpenPage, onConversations }: Props = $props();
+  let { active, onOpen, onOpenPage, onConversations, onEnterFolder }: Props = $props();
 
   const view = $derived(getContents() ?? 'list');
   const onePage = $derived(isOnePage());
@@ -76,6 +79,38 @@
     onOpen(folder);
   }
 
+  const jump = createNameJump();
+
+  /** Up and down go from line to line, right and left unfold and fold. Enter
+   *  goes to a folder's page, and a letter to the next folder with it. */
+  function onKeydown(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const list = e.currentTarget as HTMLElement;
+    const on = document.activeElement as HTMLElement;
+    const lines = [...list.querySelectorAll<HTMLElement>('.chapter__line, .chapter__inside :is(.line, .entry, .chapter__more), .contents__add:enabled, .contents__links button:enabled')];
+    const at = lines.indexOf(on);
+    if (e.key === 'ArrowDown') lines[Math.min(at + 1, lines.length - 1)]?.focus();
+    else if (e.key === 'ArrowUp' && at > 0) lines[at - 1].focus();
+    else if (e.key === 'Home') lines[0]?.focus();
+    else if (e.key === 'End') lines.at(-1)?.focus();
+    else if (e.key === 'Enter' && on.matches('.chapter__line, .entry--folder')) {
+      const folder = on.closest<HTMLElement>('[data-file]')?.dataset.file;
+      if (!folder) return;
+      onEnterFolder(folder);
+    } else if (isLetter(e)) {
+      const folders = lines.filter((line) => line.matches('.chapter__line'));
+      const from = on.closest('.chapters > li')?.querySelector<HTMLElement>('.chapter__line');
+      const names = folders.map((line) => line.querySelector('.chapter__name')?.textContent ?? '');
+      folders[jump(e.key, names, from ? folders.indexOf(from) : -1)]?.focus();
+    } else if (e.key === 'ArrowRight' && on.matches('.chapter__line[aria-expanded="false"]')) on.click();
+    else if (e.key === 'ArrowLeft' && on.closest('.chapters')) {
+      const line = on.closest('.chapters > li')?.querySelector<HTMLElement>('.chapter__line');
+      if (on !== line) line?.focus();
+      else if (line?.ariaExpanded === 'true') line.click();
+    } else return;
+    e.preventDefault();
+  }
+
   function showWhere(tree: HTMLElement): void {
     const steps = here.split('/');
     if (here) steps.forEach((_, i) => expandPath(steps.slice(0, i + 1).join('/')));
@@ -94,7 +129,8 @@
   </section>
 {:else}
   <DropToUpload folder="" name="the top level">
-    <section class="insert contents" aria-label="Contents">
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <section class="insert contents" aria-label="Contents" onkeydown={onKeydown}>
       <h1 class="insert__title contents__title" tabindex="-1">Contents</h1>
       <p class="insert__lead contents__lead">
         {getActiveWorkspace()?.name ?? 'No workspace yet'}, {pageCount(pages)}.
@@ -107,7 +143,7 @@
           <li style:--folder-color={part.folder ? folderInk(getTree(), part.path) : 'var(--color-text-heading)'}>
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="chapter__row" data-file={part.folder?.path} data-kind="folder" use:folderDrag={part.folder?.path ?? null} oncontextmenu={openFileMenu}>
-              <button type="button" class="chapter__line" aria-expanded={open} onclick={() => toggleChapter(part.path)}>
+              <button type="button" class="chapter__line" data-here={here !== '' && part.path === here.split('/')[0] ? '' : undefined} aria-expanded={open} onclick={() => toggleChapter(part.path)}>
                 {#if part.folder}<FolderGlyph folder={part.path} size={20} />{:else}<FileText size={20} strokeWidth={2} aria-hidden="true" />{/if}
                 <span class="chapter__name">{part.name}</span>
                 <i class="chapter__dots" aria-hidden="true"></i>

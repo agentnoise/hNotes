@@ -34,9 +34,11 @@ let page = $state<Page>('right');
 let unfolded = $state<string[]>([]);
 let held = $state<string | null>(null);
 let beside = $state.raw<Beside | null>(null);
-let writing = $state(false);
+let writingTools = $state.raw<WritingTools | null>(null);
 let used = $state<string[]>([]);
 let bookOpen = $state(false);
+let keysShown = $state(false);
+let stayFor: string | null = null;
 let askAction = $state.raw<((passage?: string) => void) | null>(null);
 let bannerAction = $state.raw<(() => void) | null>(null);
 
@@ -169,14 +171,19 @@ export function rememberPage(page: string): void {
   used = [page, ...used.filter((p) => p !== page)].slice(0, MAX_USED);
 }
 
-/** Whether the note is being written in: its tools show instead of the page
- *  turner at the foot. Opening a note is not writing yet. */
-export function isWriting(): boolean {
-  return writing;
+/** The menus of the open note's editor, for the buttons at the foot of its
+ *  page. Null while there is no editor. */
+export interface WritingTools {
+  readonly open: 'format' | 'insert' | null;
+  toggle(menu: 'format' | 'insert', button: HTMLElement, byKey: boolean): void;
 }
 
-export function setWriting(next: boolean): void {
-  writing = next;
+export function getWritingTools(): WritingTools | null {
+  return writingTools;
+}
+
+export function setWritingTools(next: WritingTools | null): void {
+  writingTools = next;
 }
 
 /** Choose a picture for the top of the open note: the editor's own window for
@@ -197,6 +204,27 @@ export function getAskAction(): ((passage?: string) => void) | null {
 
 export function setAskAction(action: ((passage?: string) => void) | null): void {
   askAction = action;
+}
+
+/** The page `path` is about to be opened from a list with the keyboard, and
+ *  the list keeps the focus: its editor asks `staysInList`, once. */
+export function stayInList(path: string | null): void {
+  stayFor = path;
+}
+
+export function staysInList(path: string): boolean {
+  if (stayFor !== path) return false;
+  stayFor = null;
+  return true;
+}
+
+/** Whether the page with all keyboard shortcuts is open. */
+export function areKeysShown(): boolean {
+  return keysShown;
+}
+
+export function showKeys(next: boolean): void {
+  keysShown = next;
 }
 
 /** Whether the book is on screen. It then shows the Index and Settings on its
@@ -233,9 +261,11 @@ export function resetStore(): void {
   unfolded = [];
   held = null;
   beside = null;
-  writing = false;
+  writingTools = null;
   used = [];
   bookOpen = false;
+  keysShown = false;
+  stayFor = null;
   bannerAction = null;
   askAction = null;
 }
