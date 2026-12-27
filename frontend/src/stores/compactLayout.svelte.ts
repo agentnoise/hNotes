@@ -40,7 +40,7 @@ export function toggleDrawer(): void {
   drawerOpen = !drawerOpen;
 }
 
-/** The "toggle sidebar" action (⌘B, command palette): Contents in the
+/** The "toggle sidebar" action (⌘\, command palette): Contents in the
  *  Notebook layout, the drawer in compact layout, the persisted sidebar
  *  otherwise. */
 export function toggleNavigation(): void {

@@ -3,7 +3,9 @@
    * FindBar — "Find, open or ask". Before anything is typed it lists the
    * pages used last (Notebook has no tab bar). Enter opens the best match by
    * name; when no name matches it asks the chat, or, without an AI set up,
-   * searches inside the notes. Both are always in the list as well.
+   * searches inside the notes. Both are always in the list as well, and so is
+   * making a note with that name, which comes first when there is none like it
+   * and it isn't a question.
    */
   import { getActiveTab, getOpenTabs, openTab } from '@stores/tabs.svelte';
   import { filterNotes } from '@stores/quickSwitcher.svelte';
@@ -13,14 +15,18 @@
   import { isOverviewNotePath } from '@utils/overviewNote';
   import { getUsedPages } from '@stores/notebook.svelte';
   import { pathExists } from '@stores/fileTree.svelte';
+  import { createFromFind, inboxFolder } from '@stores/capture.svelte';
+  import { isQuestion, noteName } from '@utils/capture';
   import { folderOfTab, pageName, recentPages } from '@utils/notebookPages';
 
   interface Props {
     /** Called after something was chosen or the field was left with Escape. */
     onDone?: () => void;
     autofocus?: boolean;
+    /** The folder on the left page, where a note can be made. */
+    here?: string;
   }
-  let { onDone, autofocus = false }: Props = $props();
+  let { onDone, autofocus = false, here = '' }: Props = $props();
 
   const MAX_ROWS = 7;
 
@@ -72,7 +78,19 @@
         setQuery(text);
       },
     };
-    return getIsConfigured() ? [...pages, ask, search] : [...pages, search];
+    const others = getIsConfigured() ? [ask, search] : [search];
+    const name = noteName(text);
+    const taken = pages.some((p) => p.label.toLowerCase() === name.toLowerCase());
+    if (!name || taken) return [...pages, ...others];
+    const create = [...new Set([inboxFolder(), here])].filter(Boolean).map(
+      (folder): Row => ({
+        key: `:create ${folder}`,
+        label: `Create: ${name}`,
+        about: `in ${folder.split('/').pop()}`,
+        run: () => void createFromFind(folder, name),
+      }),
+    );
+    return pages.length || isQuestion(text) ? [...pages, ...others, ...create] : [...create, ...others];
   });
 
   const shown = $derived(open && rows.length > 0);

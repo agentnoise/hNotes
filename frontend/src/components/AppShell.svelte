@@ -153,14 +153,14 @@
     openTab(TAB_TRASH);
   }
 
-  // Register global keyboard shortcuts: Ctrl+K toggles search, Ctrl+B
+  // Register global keyboard shortcuts: Ctrl+K toggles search, Ctrl+\
   // toggles the sidebar. Cleanup happens in onMount's return.
   onMount(() =>
     installKeyboardShortcuts({
       isSearchOpen,
       openSearch,
       closeSearch,
-      // ⌘B: the drawer on phone width, the persisted sidebar otherwise.
+      // ⌘\: the drawer on phone width, the persisted sidebar otherwise.
       toggleSidebar: toggleNavigation,
       toggleCommandPalette,
       toggleQuickSwitcher,
@@ -224,7 +224,7 @@
         <button
           class="app-sidebar-collapse-btn"
           onclick={compact ? closeDrawer : toggleSidebar}
-          title={compact ? 'Close navigation' : 'Collapse sidebar (Ctrl+B)'}
+          title={compact ? 'Close navigation' : 'Collapse sidebar (Ctrl+\\)'}
           aria-label={compact ? 'Close navigation' : 'Collapse sidebar'}
         >
           <ChevronsLeft size={16} strokeWidth={1.75} />
@@ -304,7 +304,7 @@
       <button
         class="app-sidebar-expand-btn"
         onclick={toggleSidebar}
-        title="Expand sidebar (Ctrl+B)"
+        title="Expand sidebar (Ctrl+\)"
         aria-label="Expand sidebar">≫</button
       >
     </div>

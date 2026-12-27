@@ -13,6 +13,7 @@ let path = $state<string | null>(null);
 let headings = $state.raw<Heading[]>([]);
 let current = $state(-1);
 let jump: ((index: number) => void) | null = null;
+let focus: (() => void) | null = null;
 
 /** The headings of `note`, or none while another note is in the editor. */
 export function getHeadings(note: string | null): Heading[] {
@@ -26,6 +27,14 @@ export function getCurrentHeading(): number {
 
 export function goToHeading(index: number): void {
   jump?.(index);
+}
+
+/** Put the focus in the note, at its cursor, without scrolling. Focusing its
+ *  element instead would bring back where the cursor was before a jump.
+ *  False when there is no note in the editor. */
+export function focusNote(): boolean {
+  focus?.();
+  return focus !== null;
 }
 
 /** Follow the headings of an editor in its scrolling page. Returns a cleanup
@@ -77,6 +86,10 @@ export function trackOutline(note: string, editor: Editor, page: HTMLElement): (
 
   path = note;
   jump = go;
+  const take = (): void => {
+    if (!editor.isDestroyed) editor.view.focus();
+  };
+  focus = take;
   read();
   editor.on('update', read);
   page.addEventListener('scroll', later, { passive: true });
@@ -94,4 +107,5 @@ export function resetStore(): void {
   headings = [];
   current = -1;
   jump = null;
+  focus = null;
 }

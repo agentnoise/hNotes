@@ -15,10 +15,11 @@ The choice is for this device only, so your phone and your computer can differ. 
 - **Dashed lines** are places to add something. **New folder** under the folder tabs makes a main folder. The line at the end of a folder's list adds to that folder: **New note**, **Folder**, **Upload** or **More**. A new folder doesn't take you away from your page; click **Open** in the message to go to it.
 - **Add files:** **Upload** brings Markdown files and PDFs into that folder, or drop them on the page. **More** has a new database or whiteboard, a whole folder or a ZIP to upload, and the folder as a ZIP to download.
 - **Today** opens the [Today](Today.md) page.
-- **Contents** lists your main folders on the left page, with the number of pages in each, while your page stays open on the right. Click a folder to unfold it, then a note to open it. The arrow beside an unfolded folder turns to the folder's own page. Under the journal are its months. At the back are your conversations, the trash and **All files**. `Esc` closes Contents.
-- To **rename or delete** a page or folder, point at it in a list and click the three dots, or right-click it. On a touch screen the dots are always there. The trash button above a page deletes that page, and so does the `Delete` key when you aren't writing. For a folder, use **More** at the end of its page. Everything goes to the trash, and **Undo** brings it back.
-- **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the AI, and the answer opens as a page on the left.
-- **Previous page** and **Next page** go through the notes in one folder.
+- **Contents** (`Ctrl+\`) lists your main folders on the left page, with the number of pages in each, while your page stays open on the right. Click a folder to unfold it, then a note to open it. The arrow beside an unfolded folder turns to the folder's own page. Under the journal are its months. At the back are your conversations, the trash and **All files**. `Esc` closes Contents.
+- To **rename or delete** a page or folder, point at it in a list and click the three dots, or right-click it. On a touch screen the dots are always there. **More** above a note has **Move to trash**, and so does the `Delete` key when you aren't writing. Other pages have a trash button there. For a folder, use **More** at the end of its page. Everything goes to the trash, and **Undo** brings it back.
+- **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` creates it in your Inbox. For a question, `Enter` asks the AI instead, and the answer opens as a page on the left. Every choice is in the list too.
+- **New**, beside it, is for writing something down without leaving your page. The first line becomes the note's name. It goes to your Inbox unless you choose another folder or **Today's note**. Click **Keep** or press `Ctrl+Enter`; the message that follows has **Open** and **Undo**. If you close it before you're done, your text is still there next time.
+- **Previous note** and **Next note**, at the foot of the page, go through one folder.
 - **Use both pages** gives a note the whole book, with its headings beside it.
 
 In a folder's list, the icon shows what each page is: a note, a table, a PDF, handwriting or a whiteboard. The date at the right is when it last changed.
@@ -41,9 +42,11 @@ To do without the tabs at the side, go to **Settings → Appearance → Side tab
 
 ## Write
 
-The writing tools appear at the foot of the page when you click in the text. They have headings, text styles, lists, quotes, callouts, code, lines, pictures and tables. On a phone, swipe them sideways to see them all. Click **Insert** for everything else, or type `/` for the whole list. Select some text for a small bar with the most used ones and **Ask**.
+The writing tools are always at the foot of the page, so nothing moves when you start typing. **Format** has headings, text styles, links, lists, quotes and code. **Insert** has everything else; or type `/` for the whole list. Select some text for a small bar with the most used ones and **Ask**.
 
-The buttons at the top of a note set its picture, keep its title in view while you scroll, copy text to a project's log, pin the note to Today and show earlier versions.
+A block of code has a menu in its corner for the language, which colors the code. Choose **Other…** to type a name that isn't in the list.
+
+The bookmark above a note pins it to Today. **More**, beside it, sets the picture at the top, keeps the title in view while you scroll, copies text to a project's log and shows earlier versions. Click the tags under the title to change them.
 
 A link to another note is underlined in the color of that note's folder. A dashed underline means there is no such note yet. The large first letter has the color of the folder you're in.
 
@@ -55,7 +58,7 @@ Pictures and diagrams have a button that opens them across both pages.
 - **Ask more**, under an answer, opens the conversation as a page on the left. Ask further there, keep the last answer in the margin or save it all as a note. Under **More** you choose the model and what the AI may read; type `@` to add a note. Earlier conversations are under **Contents → Conversations**.
 - **Pictures:** click a picture, then **Margin**. It goes beside the paragraph above it. Click **Margin** again to put it back.
 
-On a narrow page there is no margin, so they sit under their paragraph. To ask something there, click in the paragraph and then the speech bubble in the writing tools. In the file, a kept answer is a [callout](Callouts.md) of the type `chat`, so other apps show it too:
+On a narrow page there is no margin, so they sit under their paragraph. To ask something there, click in the paragraph and then **Ask** at the foot of the page. In the file, a kept answer is a [callout](Callouts.md) of the type `chat`, so other apps show it too:
 
 ```markdown
 > [!chat] Which fern is this?
@@ -70,11 +73,18 @@ On a narrow page there is no margin, so they sit under their paragraph. To ask s
 
 ## On a phone
 
-You see one page at a time. Folders are the colored strips at the edge, and **Contents**, **Today** and **Find or ask** are at the bottom. The bookmarks of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
+You see one page at a time. **Contents**, with your folders, **Today**, **Find or ask** and **New** are at the bottom. The bookmarks of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
 
 ## With the keyboard
 
 - `Tab` goes through the page. The first stop, **Skip to the page**, takes you past everything on the left.
 - In the tree under **All files**, `↑` and `↓` go from name to name. `→` and `←` unfold and fold a folder.
 - `Esc` closes what is folded out, then the Index or Settings.
+- ``Ctrl+` `` (the key above `Tab`) goes from the page to its folder's list on the left. Press it again, or `Esc`, to go back to where you were typing. On a Mac it is `Ctrl` too.
+- `Ctrl+\` opens Contents at the folder you are in, and closes it again.
+- **In both lists**, `↑` and `↓` go from line to line without opening anything, and `Home` and `End` to the first and last. A letter goes to the next name that starts with it; type more letters to be more exact. `→` and `←` unfold and fold a folder. `Enter` opens a note with the cursor in it, or turns to a folder.
+- The headings under the open note are lines too. `↓` goes into them, and `Enter` puts the cursor at that heading. `Shift+↓` goes past them to the next note.
+- **In a folder's list**, `Space` opens a note while you stay in the list. `←` goes to the folder above, and from a main folder to Contents.
+- In the journal, the arrow keys go through the days of the calendar.
+- To see every key on one page, press `Ctrl+/` and choose **Keyboard Shortcuts**.
 - `Ctrl+K` searches, `Ctrl+O` jumps to a note, and `Ctrl+/` lists every command.

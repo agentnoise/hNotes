@@ -4,7 +4,7 @@
    * calendar and as a list of its days. Days with a note can be opened; today
    * can be started. What else is in the journal folder is listed after them.
    */
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { getJournalDays, getJournalFolder, getJournalHome, journalDaysFailed, takeMonth } from '@stores/journalDays.svelte';
@@ -17,6 +17,7 @@
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
   import { folderColor, folderContents, pageName } from '@utils/notebookPages';
   import { besideDays } from '@utils/contents';
+  import { onCalendarKeydown, onFolderKeydown, type FolderKeys } from '@utils/listKeys';
   import { dateKey, dayHeading, dayInMonth, firstWeekday, monthHeading, monthWeeks, stepMonth, weekdayNames } from '@utils/journal';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
@@ -26,8 +27,9 @@
     onOpenFolder: (folder: FileNode) => void;
     onOpenPage: (path: string) => void;
     onGo: () => void;
+    keys: FolderKeys;
   }
-  let { active, onOpenFolder, onOpenPage, onGo }: Props = $props();
+  let { active, onOpenFolder, onOpenPage, onGo, keys }: Props = $props();
 
   const today = dateKey(new Date());
   const firstDay = firstWeekday();
@@ -63,11 +65,38 @@
   async function openToday(): Promise<void> {
     if (await openOrCreateDailyNote()) onGo();
   }
+
+  async function turnMonth(by: -1 | 1): Promise<boolean> {
+    if (by === -1 ? month <= oldest : month >= newest) return false;
+    month = stepMonth(month, by);
+    await tick();
+    return true;
+  }
+
+  function onKeydown(e: KeyboardEvent): void {
+    const on = document.activeElement as HTMLElement;
+    if (on.matches('button.day') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'Enter' || (e.key === ' ' && on.dataset.file)) {
+        e.preventDefault();
+        if (e.key === ' ') keys.onLook(on);
+        else if (on.dataset.file) keys.onEnter(on);
+        else void openToday();
+      }
+      return;
+    }
+    // Up from the first day in the list: the calendar.
+    if (e.key === 'ArrowUp' && on === scroller?.querySelector('.days__item, .entry')) {
+      e.preventDefault();
+      [...(scroller?.querySelectorAll<HTMLElement>('button.day') ?? [])].at(-1)?.focus();
+    } else onFolderKeydown(e, keys);
+  }
+  let scroller: HTMLElement | null = $state(null);
 </script>
 
 <div class="journal-page" style:--folder-color="var(--nb-tab-{color})">
   <FolderPictureBand {folder} {color} />
-  <div class="journal-page__scroll">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="journal-page__scroll" bind:this={scroller} onkeydown={onKeydown}>
     <FolderTitle {folder} {name} />
 
     <div class="month">
@@ -80,7 +109,8 @@
       </button>
     </div>
 
-    <table class="calendar">
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <table class="calendar" onkeydown={(e) => void onCalendarKeydown(e, turnMonth)}>
       <thead>
         <tr>
           {#each shortNames as name, i (name)}<th scope="col"><abbr title={longNames[i]}>{name}</abbr></th>{/each}
@@ -96,6 +126,8 @@
                   <button
                     type="button"
                     class="day"
+                    data-file={day?.path}
+                    data-kind="page"
                     class:day--written={day}
                     class:day--today={date === today}
                     class:day--on={date === activeDate}
@@ -120,6 +152,8 @@
             <button
               type="button"
               class="days__item"
+              data-file={day.path}
+              data-kind="page"
               class:days__item--on={day.path === active}
               title={day.path}
               onclick={() => onOpenPage(day.path)}

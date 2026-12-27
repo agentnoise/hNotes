@@ -19,6 +19,8 @@ export interface ToastData {
   onUndo?: () => Promise<void>;
   /** What the button says, when it does something else than undo. */
   actionLabel?: string;
+  /** A second button, before the other. */
+  also?: { label: string; run: () => void };
   /** Whether undo is currently in progress (restoring) */
   undoInProgress: boolean;
   /** Error message if undo failed */
@@ -40,12 +42,14 @@ export function getToast(): ToastData | null {
  *  @param onUndo - Optional callback when the user clicks "Undo"
  *  @param autoDismissMs - Milliseconds before auto-dismiss (default 5000)
  *  @param actionLabel - What the button says instead of "Undo"
+ *  @param also - A second button, which closes the message
  */
 export function showToast(
   message: string,
   onUndo?: () => Promise<void>,
   autoDismissMs: number = 5000,
   actionLabel?: string,
+  also?: ToastData['also'],
 ): void {
   // Clear any existing timer
   if (dismissTimer !== null) {
@@ -59,6 +63,7 @@ export function showToast(
     message,
     onUndo,
     actionLabel,
+    also,
     undoInProgress: false,
     undoError: null,
   };

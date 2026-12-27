@@ -285,3 +285,12 @@ describe('editorConfig', () => {
     });
   });
 });
+
+describe('code blocks in a language that is not known', () => {
+  it('still open', () => {
+    // highlight.js knows "gcode", lowlight's common set doesn't.
+    const editor = createHnotesEditor('```gcode\nG1 X10\n```', () => {});
+    expect(editor.getText()).toContain('G1 X10');
+    editor.destroy();
+  });
+});

@@ -5,7 +5,7 @@
  * Verifies the four key behaviors:
  *   1. Ctrl+K with closed search → openSearch
  *   2. Ctrl+K with open search → closeSearch
- *   3. Ctrl+B → toggleSidebar
+ *   3. Ctrl+\ → toggleSidebar
  *   4. Cleanup function removes the listener
  *
  * The hook is platform-agnostic: "Ctrl" on Windows/Linux, "Meta" on Mac.
@@ -21,6 +21,7 @@ describe('installKeyboardShortcuts', () => {
   let openSearch: ReturnType<typeof vi.fn>;
   let closeSearch: ReturnType<typeof vi.fn>;
   let toggleSidebar: ReturnType<typeof vi.fn>;
+  let toggleList: ReturnType<typeof vi.fn>;
   let toggleCommandPalette: ReturnType<typeof vi.fn>;
   let toggleQuickSwitcher: ReturnType<typeof vi.fn>;
   let cleanup: () => void;
@@ -33,6 +34,7 @@ describe('installKeyboardShortcuts', () => {
     openSearch = vi.fn();
     closeSearch = vi.fn();
     toggleSidebar = vi.fn();
+    toggleList = vi.fn();
     toggleCommandPalette = vi.fn();
     toggleQuickSwitcher = vi.fn();
     cleanup = installKeyboardShortcuts({
@@ -40,6 +42,7 @@ describe('installKeyboardShortcuts', () => {
       openSearch,
       closeSearch,
       toggleSidebar,
+      toggleList,
       toggleCommandPalette,
       toggleQuickSwitcher,
     });
@@ -111,14 +114,25 @@ describe('installKeyboardShortcuts', () => {
     expect(toggleQuickSwitcher).toHaveBeenCalledTimes(1);
   });
 
-  it('Ctrl+B calls toggleSidebar', () => {
-    fireKey('b', { ctrl: true });
-    expect(toggleSidebar).toHaveBeenCalled();
+  it('Ctrl+\\ and Cmd+\\ call toggleSidebar', () => {
+    fireKey('\\', { ctrl: true });
+    fireKey('\\', { meta: true });
+    expect(toggleSidebar).toHaveBeenCalledTimes(2);
   });
 
-  it('Cmd+B (metaKey) also toggles sidebar — Mac support', () => {
+  it('Ctrl+` goes to the list, by its place too, and not with Cmd', () => {
+    fireKey('`', { ctrl: true });
+    handler({ key: '²', code: 'Backquote', ctrlKey: true, preventDefault: vi.fn() } as unknown as KeyboardEvent);
+    expect(toggleList).toHaveBeenCalledTimes(2);
+    fireKey('`', { meta: true });
+    fireKey('`');
+    expect(toggleList).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves Ctrl+B to the editor, for bold', () => {
+    fireKey('b', { ctrl: true });
     fireKey('b', { meta: true });
-    expect(toggleSidebar).toHaveBeenCalled();
+    expect(toggleSidebar).not.toHaveBeenCalled();
   });
 
   it('plain "k" without modifier does nothing', () => {

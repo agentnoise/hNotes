@@ -266,6 +266,31 @@ const openTalk = (then) => async (page) => {
   await page.click('.contents__links button:has-text("Conversations")');
   if (then) await page.click('.talk__line');
 };
+const slip = (button) => async (page) => {
+  await page.click(button);
+  await page.keyboard.type('Ask Ana about the kiln\nShe has a small one she may lend out in January.');
+};
+const tapFoot = (name) => (page) => page.click(`.nb-foot button:has-text("${name}")`);
+/** What "More" above a note has. */
+const noteMore = async (page, what) => {
+  await page.click('.nb-actions button:has-text("More")');
+  await page.click(`.page-menu__item:has-text("${what}")`);
+};
+/** A block of code from the "/" menu, at the end of the note. */
+const addCode = async (page) => {
+  await page.waitForSelector('.ProseMirror-focused');
+  await page.waitForTimeout(300); // the cursor of last time is put back
+  await page.locator('.ProseMirror p').first().click();
+  await page.waitForTimeout(100); // faster than a hand, the editor still has the old place
+  await page.keyboard.press('Control+End');
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/code');
+  await page.waitForSelector('.insert-menu, .slash-menu');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.code-block-node-view');
+  await page.keyboard.type('const heat = 400;');
+};
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
 
 
@@ -324,7 +349,7 @@ const BOOK_SCREENS = [
     open: async (page) => {
       await fakeAi(page);
       await page.locator('.ProseMirror p').first().click();
-      await page.click('.writing [aria-label="Ask about this paragraph"]');
+      await page.click('.nb-foot [aria-label="Ask in the margin"]');
     },
   },
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
@@ -353,11 +378,11 @@ const BOOK_SCREENS = [
       await page.click('.entry--folder:has-text("Lamp")');
     },
   },
-  { name: 'writing', url: COPPER, see: '.writing', open: (page) => page.locator('.ProseMirror').getByText('Quench').click() },
+  { name: 'writing', url: COPPER, see: '.format-menu', open: async (page) => { await page.locator('.ProseMirror').getByText('Quench').click(); await tapFoot('Format')(page); } },
   {
     name: 'writing-both',
     url: COPPER,
-    see: '.writing',
+    see: '.ProseMirror-focused',
     open: async (page) => {
       await page.click('button:has-text("Use both pages")');
       await page.locator('.ProseMirror').getByText('Quench').click();
@@ -409,7 +434,7 @@ const BOOK_SCREENS = [
     see: '.insert-menu',
     open: async (page) => {
       await page.locator('.ProseMirror').getByText('Quench').click();
-      await page.click('.writing__insert');
+      await tapFoot('Insert')(page);
     },
   },
   { name: 'books', url: BOOKS, see: '.db-row-name:has-text("Understanding Wood")' },
@@ -433,7 +458,11 @@ const BOOK_SCREENS = [
   { name: 'phone-board', url: '/whiteboards/board.whiteboard', see: 'canvas', width: 390 },
   { name: 'figure', url: LAMP_NOTE, see: '.spread svg', open: openDiagram },
   { name: 'phone-journal', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on', width: 390, open: (page) => page.click('.nb-back') },
-  { name: 'phone-writing', url: LAMP_NOTE, see: '.writing', width: 390, open: (page) => page.locator('.ProseMirror').getByText('Everything runs').click() },
+  { name: 'phone-writing', url: LAMP_NOTE, see: '.format-menu', width: 390, open: async (page) => { await page.locator('.ProseMirror').getByText('Everything runs').click(); await tapFoot('Format')(page); } },
+  { name: 'note-more', url: COPPER, see: '.page-menu', open: (page) => page.click('.nb-actions button:has-text("More")') },
+  { name: 'phone-note-more', url: COPPER, see: '.page-menu', width: 390, open: (page) => page.click('.nb-actions button:has-text("More")') },
+  { name: 'code', url: COPPER, see: '.code-block-node-view select', open: addCode },
+  { name: 'phone-code', url: COPPER, see: '.code-block-node-view select', width: 390, open: addCode },
   { name: 'phone-headings', url: LAMP_NOTE, see: '.outline__item', width: 390, open: (page) => page.click('.nb-back') },
   {
     name: 'index-tag',
@@ -483,6 +512,9 @@ const BOOK_SCREENS = [
   { name: 'today-lists', url: '/today', see: '.nb-page .today__recent', open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
   { name: 'phone-today-lists', url: '/today', see: '.nb-page .today__recent', width: 390, open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
   { name: 'phone-today', url: COPPER, see: '.nb-page .today__recent', width: 390, open: tapBar('Today') },
+  { name: 'slip', url: COPPER, see: '.paper-slip textarea:focus', open: slip('.nb-new') },
+  { name: 'phone-slip', url: COPPER, see: '.paper-slip textarea:focus', width: 390, open: slip('.nb-bar__new') },
+  { name: 'find-create', url: COPPER, see: '.find__row--on:has-text("Create: Kiln notes")', open: (page) => page.fill('#nb-find', 'Kiln notes') },
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
   { name: 'phone-conversation', url: TRAIL_NOTE, see: '.talk__question', width: 390, open: openTalk(true) },
 ];
@@ -563,6 +595,11 @@ async function checkBook(browser, origin, cookie, storage) {
       if ((await run()) === false) problems.push(`book: ${what}`);
     } catch (e) {
       const line = /layouts\.mjs:(\d+)/.exec(e.stack ?? '')?.[1];
+      if (shots) {
+        const all = browser.contexts().flatMap((c) => c.pages());
+        await all.at(-1)?.screenshot({ path: path.join(shots, `failed-${problems.length}.png`) }).catch(() => {});
+        if (all.length > 1) await all[0].screenshot({ path: path.join(shots, `failed-${problems.length}-first.png`) }).catch(() => {});
+      }
       problems.push(`book: ${what}: ${e.message.split('\n')[0]}${line ? ` (line ${line})` : ''}`);
     }
   };
@@ -632,8 +669,8 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.unroute('**/api/v1/ai/**');
     await page.reload({ waitUntil: 'networkidle' });
   });
-  await step('Next page opens the next note', async () => {
-    await page.click('.nb-foot button:has-text("Next page")');
+  await step('Next note opens the next note', async () => {
+    await page.click('.nb-foot [aria-label="Next note"]');
     await at(page, 'Garden log.md');
     await page.locator('.ProseMirror').getByText('Beans are up.').waitFor();
     await page.waitForSelector('.ProseMirror-focused'); // or it takes the focus back from Find
@@ -762,8 +799,8 @@ async function checkBook(browser, origin, cookie, storage) {
     await desk.keyboard.type('ab');
     await desk.keyboard.press('Backspace');
     if (await desk.locator('.modal-dialog').count()) throw new Error('asked while writing');
-    // The button above the page, with the last words still unsaved.
-    await desk.click('.nb-actions [aria-label="Move to trash"]');
+    // "More" above the page, with the last words still unsaved.
+    await noteMore(desk, 'Move to trash');
     await confirm();
     await gone(desk, entry('Offcut'));
     await desk.waitForSelector('.folder-page__name:text-is("Learning")');
@@ -1053,24 +1090,275 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.waitForTimeout(200);
     if (!(await page.locator('.outline__item--on:has-text("Bending the arm")').count())) return false;
     await page.locator('.note-editor__content').evaluate((e) => (e.scrollTop = 0));
-    await gone(page, '.outline__item--on');
+    await gone(page, '.outline__item--on:has-text("Bending the arm")');
   });
-  await step('The tools come with writing and go with Escape', async () => {
-    if (await page.locator('.writing').count()) return false;
-    await page.locator('.ProseMirror').getByText('Oil, twice.').click();
-    await page.waitForSelector('.writing');
-    await gone(page, '.nb-foot');
+  await step('Down goes through the headings, and Enter puts the cursor at one', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(`${origin}/notes/Projects/Active/Lamp/Desk lamp.md`, { waitUntil: 'networkidle' });
+    await desk.locator('.mermaid-embed .me-svg').waitFor();
+    await desk.waitForSelector('.ProseMirror-focused');
+    const scrolled = () => desk.locator('.note-editor__content').evaluate((e) => e.scrollTop);
+    const on = (name) => desk.waitForFunction((n) => document.activeElement?.matches('.outline__item') && document.activeElement.textContent.trim() === n, name);
+    await desk.keyboard.press('Control+`');
+    await desk.waitForFunction(() => document.activeElement?.matches('.entry--on'));
+    const start = await scrolled();
+    for (const name of ['Parts', 'Circuit', 'The dimmer']) {
+      await desk.keyboard.press('ArrowDown');
+      await on(name);
+    }
+    if ((await scrolled()) !== start) throw new Error('the note scrolled before Enter');
+    if (shots) await desk.screenshot({ path: path.join(shots, `${storage['hnotes-notebook-color']}-heading-keys.png`) });
+    await desk.keyboard.press('Enter');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await desk.waitForSelector('.outline__item--on:has-text("The dimmer")');
+    await desk.waitForTimeout(150);
+    const top = () => desk.evaluate(() => document.querySelector('.ProseMirror h3').getBoundingClientRect().top - document.querySelector('.note-editor__content').getBoundingClientRect().top);
+    if (Math.abs((await top()) - 16) > 4) throw new Error(`the heading is ${await top()}px from the top`);
+    if ((await desk.evaluate(() => getSelection().anchorNode?.parentElement.closest('h3')?.textContent.trim())) !== 'The dimmer') throw new Error('the cursor is elsewhere');
+    // Space goes there and stays in the list.
+    await desk.keyboard.press('Control+`');
+    for (let n = 0; n < 4; n++) await desk.keyboard.press('ArrowDown');
+    await desk.keyboard.press(' ');
+    await desk.waitForSelector('.outline__item--on:has-text("Bending the arm")');
+    await on('Bending the arm');
+    await desk.context().close();
+  });
+  await step('Nothing moves when you start writing', async () => {
+    const sizes = () => page.evaluate(() => ['.nb-head', '.nb-foot', '.note-editor__content', '.masthead', '.ProseMirror', '.nb-foot .foot__tools', '.nb-foot .foot__turn', '.nb-actions .nb-icon']
+      .map((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return [sel, b.x, b.y, b.width, b.height].join(' '); }).join('\n'));
+    const before = await sizes();
+    await page.locator('.ProseMirror').getByText('Everything runs').click();
+    if ((await sizes()) !== before) throw new Error((await sizes()).split('\n').filter((l) => !before.includes(l)).join('; '));
     await page.keyboard.press('Escape');
-    await gone(page, '.writing');
-    await page.waitForSelector('.nb-foot');
+    if ((await sizes()) !== before) throw new Error('after Escape');
+  });
+  await step('Format changes the text at the cursor, by mouse and by keys, and Ctrl+B is only bold', async () => {
+    const line = page.locator('.ProseMirror').getByText('Oil, twice.');
+    await line.click();
+    await tapFoot('Format')(page);
+    await page.click('.format-menu [aria-label="Heading 3"]');
+    await page.waitForSelector('.ProseMirror h3:has-text("Oil, twice.")');
+    await gone(page, '.format-menu');
+    await tapFoot('Format')(page);
+    await page.waitForSelector('.format-menu [aria-label="Heading 3"][aria-checked="true"]');
+    await page.keyboard.press('Escape');
+    await gone(page, '.format-menu');
+    await page.locator('.nb-foot button:has-text("Format")').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.ariaLabel === 'Heading 1');
+    for (const key of ['ArrowRight', 'ArrowRight', 'Enter']) await page.keyboard.press(key);
+    await page.waitForSelector('.ProseMirror p:has-text("Oil, twice.")');
+    await line.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+b');
+    await page.keyboard.type(' Bold');
+    await page.keyboard.press('Control+b');
+    await page.waitForSelector('.ProseMirror strong:has-text("Bold")');
+    if (await page.locator('.contents').count()) throw new Error('Contents opened');
+    for (let n = 0; n < 5; n++) await page.keyboard.press('Backspace');
+  });
+  await step('Ctrl+\\ opens Contents at the folder, arrow keys go through it, and it gives the cursor back', async () => {
+    const on = () => page.evaluate(() => document.activeElement?.textContent.trim());
+    await page.locator('.ProseMirror').getByText('Oil, twice.').click();
+    await page.keyboard.press('Control+\\');
+    await page.waitForFunction(() => document.activeElement?.matches('.chapter__line') && document.activeElement.textContent.includes('Projects'));
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.chapter__inside');
+    await page.keyboard.press('ArrowDown');
+    if (!(await on()).startsWith('Active')) throw new Error(await on());
+    await page.keyboard.press('ArrowLeft');
+    if (!(await on()).startsWith('Projects')) throw new Error(await on());
+    await page.keyboard.press('ArrowLeft');
+    await gone(page, '.chapter__inside');
+    await page.keyboard.press('Control+\\');
+    await gone(page, '.contents');
+    await page.waitForSelector('.ProseMirror-focused');
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.keyboard.press('Control+\\');
+    await desk.waitForFunction(() => document.activeElement?.matches('.chapter__line') && document.activeElement.textContent.includes('Learning'));
+    await desk.keyboard.press('ArrowRight');
+    await desk.waitForSelector('.chapter__inside .entry:has-text("Garden log")');
+    while (!(await desk.evaluate(() => document.activeElement.textContent)).includes('Garden log')) await desk.keyboard.press('ArrowDown');
+    await desk.keyboard.press('Enter');
+    await at(desk, 'Garden log.md');
+    await desk.context().close();
+  });
+  await step('Ctrl+` goes from the note to its folder, arrow keys to another note, and nothing moves', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    const on = () => desk.evaluate(() => document.activeElement?.querySelector('.entry__name, .chapter__name')?.textContent.trim() ?? document.activeElement?.className ?? '');
+    const until = (name) => desk.waitForFunction((n) => document.activeElement?.querySelector('.entry__name, .chapter__name')?.textContent.trim() === n, name);
+    const is = async (name) => { if ((await on()) !== name) throw new Error(`on ${await on()}, not ${name}`); };
+    const press = async (...keys) => { for (const key of keys) await desk.keyboard.press(key); };
+    const sizes = () => desk.evaluate(() => ['.nb-head', '.nb-foot', '.nb-left', '.folder-page', '.ProseMirror', '.entry--on'].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return [s, b.x, b.y, b.width, b.height].join(' '); }).join());
+    await desk.locator('.ProseMirror').getByText('Quench straight away.').click();
+    await desk.waitForTimeout(150);
+    const before = await sizes();
+    await press('Control+`');
+    await until('Copper');
+    if ((await sizes()) !== before) throw new Error('something moved');
+    if (shots) await desk.screenshot({ path: path.join(shots, `${storage['hnotes-notebook-color']}-list-keys.png`) });
+    // Back, by the same key and by Escape, to the same place in the text.
+    await press('Control+`');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await desk.waitForTimeout(100);
+    await desk.keyboard.type('Zq');
+    await desk.locator('.ProseMirror p:has-text("Quench"):has-text("Zq")').waitFor();
+    await press('Control+`');
+    await until('Copper');
+    await press('Escape');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await desk.waitForTimeout(100);
+    await press('Backspace', 'Backspace');
+    await desk.keyboard.type('Kept');
+    // To the next note at once: what was typed is saved.
+    await press('Control+`', 'ArrowDown');
+    await is('Garden log');
+    if (!desk.url().includes('Copper')) throw new Error('an arrow key opened a note');
+    await press('Enter');
+    await at(desk, 'Garden log.md');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await press('Control+`');
+    await until('Garden log');
+    // Space looks, and stays in the list.
+    await press('c', ' ');
+    await at(desk, 'Copper.md');
+    await desk.locator('.ProseMirror p:has-text("Quench"):has-text("Kept")').waitFor();
+    await desk.waitForTimeout(300);
+    await is('Copper');
+    await press('Enter');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await desk.waitForTimeout(100);
+    for (let n = 0; n < 4; n++) await press('Backspace');
+    await gone(desk, '.ProseMirror p:has-text("Kept")');
+    // Headings of the open note, and out of the folder.
+    await press('Control+`');
+    await until('Copper');
+    await press('ArrowRight');
+    if (!(await desk.evaluate(() => document.activeElement.matches('.outline__item')))) await is('Copper'); // it has one heading only
+    await until('Copper');
+    await press('ArrowLeft');
+    await desk.waitForFunction(() => document.activeElement?.matches('.chapter__line') && document.activeElement.textContent.includes('Learning'));
+    // A letter only moves the highlight; Enter turns to the folder.
+    await press('p');
+    await until('Projects');
+    if (!desk.url().includes('Copper')) throw new Error('a letter opened a folder');
+    await press('Enter');
+    await gone(desk, '.contents');
+    await desk.waitForSelector('.folder-page__name:text-is("Projects")');
+    await desk.waitForFunction(() => document.activeElement?.closest('.folder-page') && document.activeElement.matches('.entry'));
+    await press('a');
+    await until('Active');
+    await press('ArrowRight', 'ArrowRight');
+    await until('Lamp');
+    await press('Enter');
+    await desk.waitForSelector('.folder-page__name:text-is("Lamp")');
+    await until('Desk lamp');
+    await press('ArrowLeft');
+    await desk.waitForSelector('.folder-page__name:text-is("Active")');
+    await until('Lamp');
+    await press('Enter');
+    await until('Desk lamp');
+    await press('Enter');
+    await at(desk, 'Desk lamp.md');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await desk.context().close();
+  });
+  await step('Ctrl+` from a table and a PDF goes to Contents, and to the folder when that is beside it', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + BOOKS, { waitUntil: 'networkidle' });
+    await desk.keyboard.press('Control+`');
+    await desk.waitForFunction(() => document.activeElement?.matches('.contents :is(.entry, .chapter__line)'));
+    await desk.keyboard.press('Control+`');
+    await gone(desk, '.contents');
+    await desk.goto(origin + PDF, { waitUntil: 'networkidle' });
+    await desk.keyboard.press('Control+`');
+    await desk.waitForFunction(() => document.activeElement?.closest('.contents, .folder-page'));
+    await desk.context().close();
+  });
+  await step('The keys go through the days of the journal', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(`${origin}/notes/Journal/Daily/${DAY}.md`, { waitUntil: 'networkidle' });
+    await desk.waitForSelector('.calendar .day--on');
+    await desk.keyboard.press('Control+`');
+    await desk.waitForFunction(() => document.activeElement?.matches('.day--on'));
+    await desk.keyboard.press('ArrowDown');
+    await desk.waitForFunction(() => document.activeElement?.matches('.days__item'));
+    await desk.keyboard.press('ArrowUp');
+    await desk.waitForFunction(() => document.activeElement?.matches('.day'));
+    await desk.keyboard.press('ArrowRight');
+    await desk.waitForFunction(() => document.activeElement?.matches('.day--today'));
+    await desk.keyboard.press('ArrowLeft');
+    await desk.waitForFunction(() => document.activeElement?.matches('.day--on'));
+    await desk.keyboard.press('Enter');
+    await desk.waitForSelector('.ProseMirror-focused');
+    await desk.context().close();
+  });
+  await step('Deleting from the list with the keyboard goes on to the next line, and the keys are on one page', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.click('.folder-tools__note');
+    await desk.locator('.modal-dialog input[type="text"]').first().fill('Aside');
+    await desk.keyboard.press('Enter');
+    await gone(desk, '.modal-dialog');
+    await desk.waitForSelector('.entry:has-text("Aside")');
+    await desk.keyboard.press('Escape');
+    await desk.locator('.entry:has-text("Aside")').focus();
+    const next = await desk.evaluate(() => { const all = [...document.querySelectorAll('.folder-page .entry')]; return all[all.indexOf(document.activeElement) + 1].textContent; });
+    await desk.keyboard.press('Delete');
+    await desk.click('.modal-dialog button:has-text("Move to trash")');
+    await gone(desk, '.entry:has-text("Aside")');
+    await desk.waitForFunction((t) => document.activeElement?.textContent === t, next);
+    await desk.waitForTimeout(400);
+    if ((await desk.evaluate(() => document.activeElement.textContent)) !== next) throw new Error('the highlight left the list');
+    await desk.keyboard.press('Control+/');
+    await desk.keyboard.type('keyboard');
+    await desk.keyboard.press('Enter');
+    await desk.waitForSelector('.keys-help kbd');
+    await desk.waitForTimeout(400); // faded in
+    if (shots) await desk.screenshot({ path: path.join(shots, `${storage['hnotes-notebook-color']}-keys-help.png`) });
+    const bad = await inaccessible(desk);
+    if (bad?.length) throw new Error(JSON.stringify(bad));
+    await desk.keyboard.press('Escape');
+    await gone(desk, '.keys-help');
+    await desk.waitForFunction((t) => document.activeElement?.textContent === t, next);
+    await desk.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+    await desk.keyboard.press('Control+`');
+    await desk.waitForFunction(() => document.activeElement?.matches('.folder-page .entry'));
+    await desk.click('button:has-text("Use both pages")');
+    await gone(desk, '.folder-page');
+    await desk.keyboard.press('Control+`');
+    await desk.waitForFunction(() => document.activeElement?.matches('.contents .chapter__line'));
+    await desk.keyboard.press('Escape');
+    await desk.click('button:has-text("Use one page")');
+    await desk.context().close();
+  });
+  await step('The language of a code block is chosen from a list, or typed', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.fill('#nb-find', 'Some code');
+    await desk.keyboard.press('Enter');
+    await at(desk, 'Some code.md');
+    await addCode(desk);
+    const block = desk.locator('.code-block-node-view:has-text("const heat")');
+    const list = block.locator('select');
+    if ((await list.inputValue()) !== '') throw new Error('it has a language already');
+    await list.selectOption({ label: 'JavaScript' });
+    await block.locator('.hljs-keyword:text-is("const")').waitFor();
+    await list.selectOption({ label: 'Other…' });
+    await desk.waitForFunction(() => document.activeElement?.ariaLabel === 'Name of the language');
+    await desk.keyboard.type('G Code');
+    await desk.keyboard.press('Enter');
+    await desk.waitForTimeout(1500); // saved after a pause
+    await desk.reload({ waitUntil: 'networkidle' });
+    if ((await list.inputValue()) !== 'gcode') throw new Error(await list.inputValue());
+    await desk.context().close();
   });
   await step('Insert and "/" put things in the note, by mouse and by keys', async () => {
     await page.locator('.ProseMirror').getByText('Oil, twice.').click();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
-    await page.click('.writing [aria-label="Checklist"]');
+    await tapFoot('Format')(page);
+    await page.click('.format-menu [aria-label="Checklist"]');
     await page.keyboard.type('Second coat ');
-    await page.click('.writing__insert');
+    await tapFoot('Insert')(page);
     await page.keyboard.press('ArrowRight'); // from Summary box to Date
     await page.keyboard.press('Enter');
     await page.locator('.ProseMirror ul[data-type="taskList"]').getByText(String(new Date().getFullYear())).waitFor();
@@ -1170,6 +1458,77 @@ async function checkBook(browser, origin, cookie, storage) {
     await desk.locator('.section').filter({ has: desk.getByText('Appearance', { exact: true }) }).click();
     await choose('Show');
     await desk.waitForSelector('.nb-tabs .tab--folder');
+    await desk.context().close();
+  });
+  await step('A slip is kept from anywhere, the open page stays, and undo gives the writing back', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    const said = (what) => desk.waitForSelector(`.toast-container:has-text("${what}")`);
+    await desk.click('.nb-new');
+    // Straight to writing. Closed halfway, it is still there.
+    await desk.keyboard.type('Ask Ana');
+    await desk.keyboard.press('Escape');
+    await gone(desk, '.paper-slip');
+    await desk.waitForFunction(() => document.activeElement?.classList.contains('nb-new'));
+    await desk.reload({ waitUntil: 'networkidle' });
+    await desk.click('.nb-new');
+    await desk.keyboard.type(' about the kiln\nIn January');
+    await desk.keyboard.press('Control+Enter');
+    await gone(desk, '.paper-slip');
+    await said('Kept in Inbox');
+    await at(desk, 'Copper.md');
+    await desk.click('.toast-container button:has-text("Undo")');
+    await desk.waitForFunction(() => document.querySelector('.paper-slip textarea')?.value === 'Ask Ana about the kiln\nIn January');
+    await desk.selectOption('.paper-slip select', 'Projects/Archived');
+    await desk.click('.slip__keep');
+    await said('Kept in Archived');
+    await desk.click('.toast-container button:has-text("Open")');
+    await at(desk, 'Projects/Archived/Ask Ana about the kiln.md');
+    await desk.waitForSelector('.ProseMirror p:text-is("In January")');
+    await desk.context().close();
+  });
+  await step("A slip for today's note joins what is being typed there", async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+    const add = async (what) => {
+      await desk.click('.nb-new');
+      await desk.keyboard.type(what);
+      await desk.click('.slip__place:has-text("Today")');
+      await desk.keyboard.press('Control+Enter');
+      await gone(desk, '.paper-slip');
+    };
+    await desk.click('.daily-embed .ProseMirror');
+    await desk.keyboard.press('Control+End');
+    await desk.keyboard.press('Enter');
+    await desk.keyboard.type('Typed just now');
+    await add('From a slip');
+    await desk.waitForSelector('.daily-embed .ProseMirror p:text-is("From a slip")');
+    await desk.waitForSelector('.daily-embed .ProseMirror p:text-is("Typed just now")');
+    // The same with the note itself open.
+    await desk.click('.daily-embed__open');
+    await at(desk, `${dayKey(TODAY)}.md`);
+    await desk.click('.ProseMirror p:text-is("From a slip")');
+    await desk.keyboard.press('End');
+    await desk.keyboard.type(', and more');
+    await add('Second slip');
+    await desk.waitForSelector('.ProseMirror p:text-is("Second slip")');
+    await desk.waitForSelector('.ProseMirror p:text-is("From a slip, and more")');
+    await desk.click('.toast-container button:has-text("Undo")');
+    await gone(desk, '.ProseMirror p:text-is("Second slip")');
+    await desk.waitForSelector('.ProseMirror p:text-is("From a slip, and more")');
+    await desk.click('.paper-slip button:has-text("Throw away")');
+    await desk.context().close();
+  });
+  await step('Find makes a note when there is none with that name', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    await desk.fill('#nb-find', 'Kiln notes');
+    await desk.keyboard.press('Enter');
+    await at(desk, 'Inbox/Kiln notes.md');
+    await desk.waitForSelector('.ProseMirror-focused'); // or it takes the focus back from Find
+    await desk.fill('#nb-find', 'kiln notes');
+    await desk.waitForSelector('.find__row--on:has-text("Kiln notes")');
+    if (await desk.locator('.find__row:has-text("Create")').count()) throw new Error('offers to make it again');
     await desk.context().close();
   });
   await step('Shuffle shows another picture', async () => {
@@ -1471,7 +1830,8 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('On a phone, nothing of a note shows over the folder or Contents, and that one fills the width', async () => {
     // A title that stays in view has a layer of its own.
     const keepTitle = async () => {
-      await phone.tap('button[aria-label="Keep the title in view"]');
+      await phone.tap('.nb-actions button:has-text("More")');
+      await phone.tap('.page-menu__item:has-text("Keep the title in view")');
     };
     await keepTitle();
     await phone.waitForSelector('.masthead.frozen');
@@ -1518,8 +1878,11 @@ async function checkBook(browser, origin, cookie, storage) {
     const slip = await phone.locator('.slip--on').boundingBox();
     if (slip.x < 0 || slip.x + slip.width > 390 || slip.height < 44) throw new Error(JSON.stringify(slip));
   });
-  await step('A strip shows its folder, and a page in it opens', async () => {
-    await phone.tap('.tab[title="Learning"]');
+  await step('On a phone there are no strips, and a page chosen in its folder opens', async () => {
+    if (await phone.locator('.nb-tabs').count()) return false;
+    const book = await phone.locator('.nb-book').boundingBox();
+    if (book.width !== 390) throw new Error(`the book is ${book.width} wide`);
+    await phone.tap('.nb-back');
     await phone.waitForSelector('.folder-page__name:has-text("Learning")');
     await phone.tap('.entry:has-text("Copper")');
     await at(phone, 'Copper.md');
@@ -1611,9 +1974,8 @@ async function checkBook(browser, origin, cookie, storage) {
 
 /** Opens the banner picker of the open note and chooses an artwork in it. */
 async function chooseFlorence(page) {
-  const top = page.locator('.nb-head button[aria-label*="icture at the top"]');
   await page.locator('.ProseMirror').waitFor();
-  if (await top.count()) await top.click();
+  if (await page.locator('.nb').count()) await noteMore(page, 'icture at the top');
   else await page.locator('button:has-text("Banner"), button[title*="banner" i], button[aria-label*="banner" i]').first().click();
   await page.click('.asset-picker-tab:has-text("Artwork")');
   await page.click('.artwork[aria-label^="View of Florence"]');

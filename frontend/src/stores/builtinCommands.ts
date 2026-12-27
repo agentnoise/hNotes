@@ -13,6 +13,8 @@ import { openSearch } from './search.svelte';
 import { openSwitcher } from './quickSwitcher.svelte';
 import { openGraph } from './globalGraph.svelte';
 import { openCreateItemModal } from './createItemModal.svelte';
+import { showKeys } from './notebook.svelte';
+import { openSlip } from './capture.svelte';
 import { openNewProject } from './newProject.svelte';
 import { openLogToProject, canLogToProject } from './logToProject.svelte';
 import { openNewSource, openAddExistingSources } from './sources.svelte';
@@ -27,7 +29,9 @@ export function registerBuiltinCommands(): void {
 
   // View / navigation
   registerCommand({ id: 'view.focus', title: 'Toggle Focus Mode', group: 'View', run: toggleFocusMode });
-  registerCommand({ id: 'view.sidebar', title: 'Toggle Sidebar', group: 'View', keybinding: '⌘B', run: toggleNavigation });
+  registerCommand({ id: 'view.sidebar', title: 'Toggle Sidebar', group: 'View', keybinding: '⌘\\', when: () => !isNotebookLayout(), run: toggleNavigation });
+  registerCommand({ id: 'view.contents', title: 'Contents', group: 'View', keybinding: '⌘\\', when: isNotebookLayout, run: toggleNavigation });
+  registerCommand({ id: 'view.keys', title: 'Keyboard Shortcuts', group: 'View', when: isNotebookLayout, run: () => showKeys(true) });
   registerCommand({ id: 'nav.search', title: 'Search Notes', group: 'Navigation', keybinding: '⌘K', run: openSearch });
   registerCommand({ id: 'nav.switcher', title: 'Go to Note…', group: 'Navigation', keybinding: '⌘O', run: openSwitcher });
   registerCommand({ id: 'view.graph', title: 'Open Global Graph', group: 'View', run: openGraph });
@@ -73,6 +77,7 @@ export function registerBuiltinCommands(): void {
 
   // File
   registerCommand({ id: 'file.newNote', title: 'New Note', group: 'File', run: () => openCreateItemModal('note', null) });
+  registerCommand({ id: 'file.slip', title: 'Write It Down', group: 'File', when: isNotebookLayout, run: openSlip });
   registerCommand({ id: 'file.newFolder', title: 'New Folder', group: 'File', run: () => openCreateItemModal('folder', null) });
   registerCommand({ id: 'file.newProject', title: 'New Project', group: 'File', run: openNewProject });
   registerCommand({ id: 'file.newSource', title: 'New Source', group: 'File', run: openNewSource });

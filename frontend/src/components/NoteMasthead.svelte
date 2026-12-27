@@ -281,6 +281,26 @@
   <div class="headline">
   <h1 class="title">{title}</h1>
 
+  {#if book}
+    <!-- One line: when, how long, and the tags, which open to edit them. -->
+    <div class="facts">
+      {#if updatedText}<span title="Last changed">{updatedText.charAt(0).toUpperCase() + updatedText.slice(1)}</span>{/if}
+      {#if wordCount > 0}<span>{wordsLabel}</span>{/if}
+      {#if canEditTags || canEditAttributes || tags.length > 0}
+        <button
+          type="button"
+          class="details"
+          aria-expanded={editingDetails}
+          title="Edit tags and attributes"
+          onclick={() => (editingDetails = !editingDetails)}
+        >
+          {#each tags as tag (tag)}<span class="details__tag">{tag}</span>{/each}
+          {#each attributes as attr (attr.key)}<span>{attr.key}: {attr.value}</span>{/each}
+          {#if tags.length === 0 && attributes.length === 0}<span>Add tags</span>{/if}
+        </button>
+      {/if}
+    </div>
+  {:else}
   <div class="meta">
     {#if updatedText}
       <span>Updated {updatedText}</span>
@@ -293,7 +313,7 @@
       <span class="dot" aria-hidden="true"></span>
       <span>{readingMin} min read</span>
     {/if}
-    {#if onTogglePin && !focused && !book}
+    {#if onTogglePin && !focused}
       <button
         type="button"
         class="freeze"
@@ -306,7 +326,7 @@
         <Bookmark size={13} strokeWidth={2} />
       </button>
     {/if}
-    {#if onShowHistory && !focused && !book}
+    {#if onShowHistory && !focused}
       <button
         type="button"
         class="freeze"
@@ -317,7 +337,7 @@
         <History size={13} strokeWidth={2} />
       </button>
     {/if}
-    {#if freezable && !focused && !book}
+    {#if freezable && !focused}
       <button
         type="button"
         class="freeze"
@@ -331,6 +351,7 @@
       </button>
     {/if}
   </div>
+  {/if}
   </div>
 
   {#snippet tagsBody()}
@@ -447,22 +468,9 @@
   {/snippet}
 
   {#if book}
-    {#if tags.length > 0 || canEditTags || canEditAttributes}
-      <button
-        type="button"
-        class="details"
-        aria-expanded={editingDetails}
-        title="Edit tags and attributes"
-        onclick={() => (editingDetails = !editingDetails)}
-      >
-        {#each tags as tag (tag)}<span class="details__tag">{tag}</span>{/each}
-        {#each attributes as attr (attr.key)}<span>{attr.key}: {attr.value}</span>{/each}
-        {#if tags.length === 0 && attributes.length === 0}<span>Add tags or attributes</span>{/if}
-      </button>
-      {#if editingDetails}
-        <div class="tags">{@render tagsBody()}</div>
-        {#if canEditAttributes}<div class="attrs-panel">{@render attrsBody()}</div>{/if}
-      {/if}
+    {#if editingDetails}
+      <div class="tags">{@render tagsBody()}</div>
+      {#if canEditAttributes}<div class="attrs-panel">{@render attrsBody()}</div>{/if}
     {/if}
   {:else if condensed}
     <!-- Condensed: tags + attributes collapse to inline chip buttons that
@@ -521,21 +529,32 @@
     margin: 0 0 22px;
   }
 
-  .details {
+  .facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 14px;
-    width: calc(100% + 12px);
-    margin: 2px -6px 0;
-    padding: 4px 6px;
-    border: none;
-    border-radius: 6px;
-    background: none;
+    align-items: center;
+    gap: 0 14px;
+    min-width: 0;
     color: var(--color-text-secondary);
     font-family: var(--font-ui);
     font-size: 15px;
     line-height: 1.4;
+  }
+
+  .details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    min-width: 0;
+    margin: 0 -8px;
+    padding: 3px 8px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
     text-align: left;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
 

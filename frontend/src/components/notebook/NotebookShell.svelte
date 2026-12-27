@@ -5,10 +5,10 @@
    * AppRouter shows. Contents and conversations take the left page; the
    * Index and Settings take both. The
    * Index and Settings take both pages, over the open page. A
-   * narrow window shows one page at a time, with strips for tabs and a bar at
+   * narrow window shows one page at a time, without tabs and with a bar at
    * the bottom. The counterpart of AppShell (Classic).
    */
-  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import { flushSync, onMount, tick, untrack, type Snippet } from 'svelte';
   import AppRouter from '@components/AppRouter.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
   import ContentsPage from '@components/notebook/ContentsPage.svelte';
@@ -30,6 +30,11 @@
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
   import TagsPage from '@components/notebook/TagsPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
+  import KeyboardHelp from '@components/notebook/KeyboardHelp.svelte';
+  import CaptureSlip from '@components/notebook/CaptureSlip.svelte';
+  import { openSlip } from '@stores/capture.svelte';
+  import PageFoot from '@components/notebook/PageFoot.svelte';
+  import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
   import PageSlips from '@components/notebook/PageSlips.svelte';
   import {
     getLeaf,
@@ -49,9 +54,11 @@
     getBeside,
     openBeside,
     closeBeside,
-    isWriting,
     getBannerAction,
     setBookOpen,
+    stayInList,
+    getOpenChapter,
+    toggleChapter,
     watchWindowSize,
   } from '@stores/notebook.svelte';
   import { getActiveTab, getLastOpened, isVirtualTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY } from '@stores/tabs.svelte';
@@ -60,13 +67,13 @@
   import { visitSlip } from '@stores/slips.svelte';
   import { getFolderTabs } from '@stores/folderSettings.svelte';
   import { closeFigure, getFigure } from '@stores/figure.svelte';
-  import { getHeadings } from '@stores/noteOutline.svelte';
+  import { focusNote, getHeadings } from '@stores/noteOutline.svelte';
   import { getJournalDays, getJournalFolder, getJournalHome, loadJournalDays } from '@stores/journalDays.svelte';
   import { isPinned, togglePin } from '@stores/pins.svelte';
   import { openGitHistory } from '@stores/gitHistoryModal.svelte';
   import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import { openLogToProject } from '@stores/logToProject.svelte';
-  import { getCurrentBanner } from '@stores/noteEditor.svelte';
+  import { getCurrentBanner, getSaveStatus, type SaveStatus } from '@stores/noteEditor.svelte';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
   import { getActiveWorkspaceId, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { loadConfig } from '@stores/aiConfig.svelte';
@@ -78,6 +85,7 @@
   import { getIsOpen as isSearchOpen, openSearch, closeSearch } from '@stores/search.svelte';
   import { installKeyboardShortcuts } from '@hooks/useKeyboardShortcuts';
   import { isOverviewNotePath } from '@utils/overviewNote';
+  import { createNameJump, type FolderKeys } from '@utils/listKeys';
   import {
     findFolder,
     folderColor,
@@ -88,7 +96,6 @@
     leftFolder,
     opensAcross,
     pageName,
-    pagePlace,
     tabFolders,
     tabOf,
   } from '@utils/notebookPages';
@@ -98,10 +105,6 @@
   import { resolveWikilink } from '@utils/wikilinkResolver';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import Bookmark from 'lucide-svelte/icons/bookmark';
-  import ImageIcon from 'lucide-svelte/icons/image';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import PanelTop from 'lucide-svelte/icons/panel-top';
-  import History from 'lucide-svelte/icons/history';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import Hash from 'lucide-svelte/icons/hash';
   import List from 'lucide-svelte/icons/list';
@@ -146,12 +149,12 @@
   );
   /** Whether it covers the open page. Contents is beside it. */
   const covered = $derived(insert === 'index' || insert === 'settings');
-  /** Without them, what is on the edge moves under the book. */
-  const sideTabs = $derived(hasSideTabs());
+  /** Without them, what is on the edge moves under the book. A one-page window
+   *  has no room for them. */
+  const sideTabs = $derived(hasSideTabs() && !onePage);
   const ready = $derived(getWorkspaces().length > 0);
   const folders = $derived(tabFolders(getTree(), getFolderTabs()).slice(0, MAX_FOLDER_TABS));
   const tab = $derived(tabOf(folders, folder));
-  const place = $derived(pagePlace(getTree(), active));
   const color = $derived(folderColor(getTree(), folder));
   const figure = $derived(getFigure());
 
@@ -182,6 +185,13 @@
 
   let findOpen = $state(false);
 
+  /** Now, not in a moment: a phone shows its keyboard only for the tap. */
+  function writeDown(): void {
+    findOpen = false;
+    openSlip();
+    flushSync();
+  }
+
   onMount(() => {
     setBookOpen(true);
     return () => setBookOpen(false);
@@ -209,7 +219,7 @@
   });
 
   // A phone's keyboard covers the page. Shrink the book to what is left, so
-  // the writing tools sit on the keyboard.
+  // the foot of the page sits on the keyboard.
   let keyboard = $state(0);
   onMount(() => {
     const view = window.visualViewport;
@@ -228,7 +238,8 @@
       isSearchOpen,
       openSearch,
       closeSearch,
-      toggleSidebar: showOrLeaveContents,
+      toggleSidebar: contentsByKey,
+      toggleList,
       toggleCommandPalette,
       toggleQuickSwitcher: toggleSwitcher,
     }),
@@ -263,6 +274,22 @@
     });
   });
 
+  const SAVE_STATUS: Partial<Record<SaveStatus, string>> = { unsaved: 'Not saved yet', saving: 'Saving', saved: 'Saved' };
+
+  function noteMenu(note: string): PageMenuItem[] {
+    return [
+      {
+        label: getCurrentBanner() ? 'Change the picture at the top' : 'Picture at the top',
+        disabled: !getBannerAction(),
+        run: () => getBannerAction()?.(),
+      },
+      { label: 'Keep the title in view', on: isMastheadFrozen(), run: toggleMastheadFrozen },
+      { label: 'Log to project', run: openLogToProject },
+      { label: 'Earlier versions', run: () => openGitHistory(note) },
+      { label: 'Move to trash', apart: true, disabled: !pathExists(note), run: () => askTrash(note, false) },
+    ];
+  }
+
   // Something was opened. A one-page window turns to it, except for a
   // folder's own page: a folder is chosen to see what's in it.
   $effect(() => {
@@ -284,6 +311,25 @@
   /** The page a one-page window was at before. */
   let pageBefore: 'left' | 'right' = 'right';
   let returnTo: HTMLElement | null = null;
+  let byKey = false;
+  /** On to the open note in Contents, not only its folder. */
+  let atNote = false;
+
+  /** Each of them starts at its title. */
+  function focusInsert(): void {
+    const lines = byKey && insert === 'contents';
+    // The open note or its folder, or the first line when it is in neither.
+    const starts = lines ? ['.contents [data-here]', '.contents .chapter__line'] : [];
+    if (lines && atNote) starts.unshift('.contents .entry--on');
+    byKey = false;
+    atNote = false;
+    void tick().then(() => {
+      for (const sel of [...starts, '.nb-insert .insert__title']) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (el) return el.focus({ preventScroll: !lines });
+      }
+    });
+  }
 
   // Only one of them at a time.
   $effect(() => {
@@ -295,10 +341,9 @@
   $effect(() => {
     if (getContents()) untrack(() => (closeGraph(), closeSettings()));
   });
-  // Its views are pages of their own; each starts with its title.
+  // Its views are pages of their own.
   $effect(() => {
-    if (!getContents()) return;
-    void tick().then(() => document.querySelector<HTMLElement>('.nb-insert .insert__title')?.focus({ preventScroll: true }));
+    if (getContents()) untrack(() => shownInsert === 'contents' && focusInsert());
   });
 
   // They are pages, so the browser's Back leaves them, and comes back to them
@@ -317,7 +362,7 @@
         else history.pushState({ insert: now }, '');
         closeLeaf();
         turnTo(atSection ? 'right' : 'left');
-        void tick().then(() => document.querySelector<HTMLElement>('.nb-insert .insert__title')?.focus({ preventScroll: true }));
+        focusInsert();
       }
       shownInsert = now;
     });
@@ -421,13 +466,97 @@
 
   /** Before the open page (or a folder around it) goes to the trash: to the
    *  folder on the left page, or the one around what goes. */
-  async function leavePage(gone: string): Promise<void> {
+  async function leavePage(gone: string, inList: boolean): Promise<void> {
     const stays = !isWithin(shownFolder, gone);
     const node = findFolder(getTree(), stays ? shownFolder : gone.split('/').slice(0, -1).join('/'));
     if (!node) return;
     turnTo('left');
+    if (inList) stayInList(overviewOf(node));
     await ensureOverviewNote(node, { preview: true });
   }
+
+  // --- The keyboard on the folder's page ---
+
+  const overviewOf = (folder: FileNode): string => folder.overview_path ?? `${folder.path}/.${folder.name}.md`;
+  const inFolderList = (): boolean => folderShown && !leaf && !!document.activeElement?.closest('.folder-page, .journal-page');
+
+  /** To the page, where the cursor was. */
+  async function focusPage(): Promise<void> {
+    turnTo('right');
+    await tick();
+    if (!focusNote()) (rightPage?.querySelector<HTMLElement>('.nb-page .ProseMirror') ?? rightPage)?.focus({ preventScroll: true });
+  }
+
+  /** To the folder's list, on the line of `path` or else of the open page. */
+  function focusList(path?: string): void {
+    const list = document.querySelector('.nb-left :is(.folder-page, .journal-page)');
+    const line = path ? list?.querySelector<HTMLElement>(`[data-file="${CSS.escape(path)}"] .entry`) : null;
+    const find = (sel: string): HTMLElement | null | undefined => list?.querySelector<HTMLElement>(sel);
+    (line ?? find('.entry[aria-current], button.day[aria-current]') ?? find('button.day--today') ?? find('.entry, .days__item') ?? find('.folder-tools__note'))?.focus();
+  }
+
+  async function toggleList(): Promise<void> {
+    if (document.querySelector('.modal-overlay, [role="dialog"], .cp-overlay')) return;
+    if (inFolderList()) return focusPage();
+    // Not while a page has the whole book: showing the list would change it.
+    if (!onePage && (across ? beside?.show !== 'folder' : usesBothPages())) {
+      if (insert === 'contents') return closeInsert();
+      const top = folder.split('/')[0];
+      openContents();
+      if (top && getOpenChapter() !== top) toggleChapter(top);
+      byKey = atNote = true;
+      return;
+    }
+    if (insert) {
+      closeInsert();
+      await tick(); // it gives the focus back first
+    }
+    closeLeaf();
+    if (onePage) turnTo('left');
+    await tick();
+    focusList();
+  }
+
+  /** Turn to a folder's page with the keyboard, on to its list. */
+  async function enterFolder(path: string, from?: string): Promise<void> {
+    const node = findFolder(getTree(), path);
+    if (!node) return;
+    const listed = onePage || !usesBothPages();
+    const overview = overviewOf(node);
+    if (listed && overview !== active) stayInList(overview);
+    closeLeaf();
+    hideInsert();
+    holdFolder(null);
+    turnTo('left');
+    await ensureOverviewNote(node, { preview: true });
+    await tick();
+    if (listed) focusList(from);
+  }
+
+  const lineFile = (line: HTMLElement): string => line.closest<HTMLElement>('[data-file]')?.dataset.file ?? '';
+
+  const folderKeys: FolderKeys = {
+    jump: createNameJump(),
+    onEnter(line) {
+      const path = lineFile(line);
+      // A note's editor takes the focus by itself when it is new.
+      const byItself = path !== '' && path !== active && tabKind(path) === 'note';
+      line.click();
+      if (!byItself) void focusPage();
+    },
+    onLook(line) {
+      if (onePage) return folderKeys.onEnter(line);
+      const path = lineFile(line);
+      if (path && path !== active) stayInList(path);
+      line.click();
+    },
+    onFolder: (path) => void enterFolder(path),
+    onOut() {
+      const here = journalShown ? getJournalHome() : shownFolder;
+      if (here.includes('/')) void enterFolder(here.slice(0, here.lastIndexOf('/')), here);
+      else contentsByKey();
+    },
+  };
 
   function openPage(tab: string): void {
     openTab(tab, { preview: true });
@@ -454,6 +583,12 @@
     else openContents();
   }
 
+  /** From the keyboard: on to the folder you are in, for the arrow keys. */
+  function contentsByKey(): void {
+    byKey = insert !== 'contents';
+    showOrLeaveContents();
+  }
+
   /** The conversations, beside the page that was open. */
   function talkFromContents(): void {
     returnTo = null;
@@ -468,15 +603,13 @@
     turnTo('right');
   }
 
-  function turnPage(path: string | null): void {
-    if (path) openTab(path, { preview: true });
-  }
-
   onMount(() => {
     function onKeydown(e: KeyboardEvent): void {
-      if (e.key !== 'Escape' || e.defaultPrevented || !(getLeaf() ?? insert ?? detail)) return;
+      const listed = inFolderList();
+      if (e.key !== 'Escape' || e.defaultPrevented || !(listed || (getLeaf() ?? insert ?? detail))) return;
       if (document.querySelector('.modal-overlay, .context-menu-overlay, .click-overlay, [role="dialog"]')) return;
-      if (getLeaf()) closeLeaf();
+      if (listed) void focusPage();
+      else if (getLeaf()) closeLeaf();
       else if (insert) closeInsert();
       else closeBeside();
     }
@@ -527,32 +660,30 @@
 
 
 {#snippet placeButton(label: string, on: boolean, onclick: () => void, icon: Snippet)}
-  <button type="button" class="place" aria-pressed={on} disabled={!ready && label !== 'Settings'} {onclick}>
+  <button type="button" class="place" title={label === 'Contents' ? 'Contents (Ctrl+\\)' : undefined} aria-pressed={on} disabled={!ready && label !== 'Settings'} {onclick}>
     {@render icon()} {label}
   </button>
 {/snippet}
 
-{#snippet edgeTab(label: string, background: string, on: boolean, onclick: () => void, extra: string, icon: Snippet)}
+{#snippet edgeTab(label: string, background: string, on: boolean, onclick: () => void, extra: string, icon: Snippet, title = label)}
   <button
     type="button"
     class="tab {extra}"
     class:tab--on={on}
     style:--tab-bg={background}
     aria-pressed={on}
-    title={label}
+    {title}
     disabled={!ready && extra !== 'tab--settings'}
     {onclick}
   >
-    {#if !onePage}{@render icon()}{/if}
+    {@render icon()}
     <span class="tab__label">{label}</span>
   </button>
 {/snippet}
 
-<div class="nb" class:nb--one={onePage} class:nb--bare={!sideTabs} class:nb--whole={onePage && (leaf !== null || insert === 'contents')} style:--keyboard="{keyboard}px">
+<div class="nb" class:nb--one={onePage} class:nb--bare={!sideTabs} style:--keyboard="{keyboard}px">
   <button type="button" class="nb-skip" onclick={skipToPage}>Skip to the page</button>
-  {#if !keyboard}
-    <div class="nb-slips"><PageSlips active={covered || figure || (onePage && leftShown) ? null : active} onOpen={openPage} /></div>
-  {/if}
+  <div class="nb-slips"><PageSlips active={covered || figure || (onePage && leftShown) ? null : active} onOpen={openPage} /></div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="nb-book" ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={() => (touch = null)}>
     <!-- Always there, so a leaf can fold in and out of it. -->
@@ -561,7 +692,7 @@
         <div class="nb-under" inert={leaf !== null}>
           <DropToUpload folder={addingTo} name={addingTo ? pageName(`${addingTo}.md`) : 'the top level'}>
             {#if journalShown}
-              <JournalPage {active} onOpenFolder={openFolder} onOpenPage={openFromLeft} onGo={() => turnTo('right')} />
+              <JournalPage {active} onOpenFolder={openFolder} onOpenPage={openFromLeft} onGo={() => turnTo('right')} keys={folderKeys} />
             {:else}
               <FolderPage
                 folder={shownFolder}
@@ -569,6 +700,7 @@
                 onOpenFolder={openFolder}
                 onOpenPage={openFromLeft}
                 onGo={() => turnTo('right')}
+                keys={folderKeys}
               />
             {/if}
           </DropToUpload>
@@ -579,7 +711,7 @@
           {#if insert === 'index'}
             <TagsPage onClose={closeInsert} />
           {:else if insert === 'contents'}
-            <ContentsPage {active} onOpen={openFromContents} onOpenPage={(path) => (holdFolder(null), openPage(path))} onConversations={talkFromContents} />
+            <ContentsPage {active} onOpen={openFromContents} onOpenPage={(path) => (holdFolder(null), openPage(path))} onConversations={talkFromContents} onEnterFolder={(path) => void enterFolder(path)} />
           {:else}
             <SettingsPages side="left" onClose={closeInsert} />
           {/if}
@@ -633,31 +765,7 @@
           <div class="nb-actions">
             {#if kind === 'note' && active}
               {@const pinned = isPinned(active)}
-              {@const pictureLabel = getCurrentBanner() ? 'Change the picture at the top' : 'Picture at the top'}
-              <button
-                type="button"
-                class="nb-icon"
-                aria-label={pictureLabel}
-                title={pictureLabel}
-                disabled={!getBannerAction()}
-                onclick={() => getBannerAction()?.()}
-              >
-                <ImageIcon size={18} strokeWidth={2} />
-              </button>
-              <button
-                type="button"
-                class="nb-icon"
-                class:nb-icon--on={isMastheadFrozen()}
-                aria-pressed={isMastheadFrozen()}
-                aria-label="Keep the title in view"
-                title="Keep the title in view"
-                onclick={toggleMastheadFrozen}
-              >
-                <PanelTop size={18} strokeWidth={2} />
-              </button>
-              <button type="button" class="nb-icon" aria-label="Log to project" title="Log to project" onclick={openLogToProject}>
-                <NotebookPen size={18} strokeWidth={2} />
-              </button>
+              {#if !onePage}<span class="nb-status" aria-live="polite">{SAVE_STATUS[getSaveStatus()] ?? ''}</span>{/if}
               <button
                 type="button"
                 class="nb-icon"
@@ -669,11 +777,8 @@
               >
                 <Bookmark size={18} strokeWidth={2} fill={pinned ? 'currentColor' : 'none'} />
               </button>
-              <button type="button" class="nb-icon" aria-label="Earlier versions" title="Earlier versions" onclick={() => openGitHistory(active)}>
-                <History size={18} strokeWidth={2} />
-              </button>
-            {/if}
-            {#if active && pathExists(active)}
+              <PageMenu label="More" buttonClass="nb-link" items={noteMenu(active)}>More</PageMenu>
+            {:else if active && pathExists(active)}
               <button type="button" class="nb-icon" aria-label="Move to trash" title="Move to trash" onclick={() => askTrash(active, false)}>
                 <Trash2 size={18} strokeWidth={2} />
               </button>
@@ -696,13 +801,7 @@
             <AppRouter />
           </main>
         </div>
-        {#if (kind === 'note' || kind === 'database') && place && place.total > 0 && !onePage && !isWriting()}
-          <nav class="nb-foot" aria-label="Pages in this folder">
-            <button type="button" class="nb-link" disabled={!place.previous} onclick={() => turnPage(place.previous)}>Previous page</button>
-            <span>{place.number ? `${place.number} of ${place.total}` : place.total === 1 ? '1 page' : `${place.total} pages`}</span>
-            <button type="button" class="nb-link" disabled={!place.next} onclick={() => turnPage(place.next)}>Next page</button>
-          </nav>
-        {/if}
+        {#if active && (kind === 'note' || (kind === 'database' && !onePage))}<PageFoot path={active} note={kind === 'note'} />{/if}
       </div>
     </div>
     {#if figure}<FigureSpread {figure} />{/if}
@@ -711,11 +810,9 @@
   <div class="nb-edges" aria-hidden="true"></div>
   {#if sideTabs}
   <nav class="nb-tabs" aria-label="Notebook tabs">
-    {#if !onePage}
       <div class="tab-slot tab-slot--low" style:--under="2">{@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !covered, showToday, 'tab--today', sunIcon)}</div>
-      <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon)}</div>
+      <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon, 'Contents (Ctrl+\\)')}</div>
       <span class="nb-gap"></span>
-    {/if}
     {#each folders as f, i (f.path)}
       {#snippet glyph()}<FolderGlyph folder={f.path} size={19} />{/snippet}
       {@const color = `var(--nb-tab-${folderColor(getTree(), f.path)})`}
@@ -733,7 +830,6 @@
         }}
       >
         {@render edgeTab(f.name, color, tab === f.path && !insert, () => openFolder(f), 'tab--folder', glyph)}
-        {#if !onePage}
           <button
             type="button"
             class="tab-more"
@@ -744,30 +840,25 @@
           >
             <Ellipsis size={17} strokeWidth={2.4} aria-hidden="true" />
           </button>
-        {/if}
       </div>
     {/each}
     <button
       type="button"
       class="tab-new"
-      aria-label="New folder"
-      title={onePage ? 'New folder' : undefined}
       disabled={!ready}
       onclick={() => openCreateItemModal('folder', null)}
     >
-      {#if onePage}<Plus size={14} strokeWidth={2.4} aria-hidden="true" />{:else}New folder{/if}
+      New folder
     </button>
-    {#if !onePage}
       <span class="nb-fill"></span>
       <div class="tab-slot tab-slot--low" style:--under="2">{@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain', tagsIcon)}</div>
       <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings', settingsIcon)}</div>
-    {/if}
   </nav>
   {/if}
 
   {#if onePage}
     {#if findOpen}
-      <div class="nb-findsheet"><FindBar autofocus onDone={() => (findOpen = false)} /></div>
+      <div class="nb-findsheet"><FindBar autofocus here={addingTo} onDone={() => (findOpen = false)} /></div>
     {/if}
     <nav class="nb-bar" class:nb-bar--away={keyboard > 0} aria-label="Notebook">
       <button type="button" aria-pressed={insert === 'contents'} onclick={showOrLeaveContents}>
@@ -779,6 +870,9 @@
       <button type="button" aria-pressed={findOpen} onclick={() => (findOpen = !findOpen)} disabled={!ready}>
         <Search size={20} strokeWidth={2} aria-hidden="true" /> Find or ask
       </button>
+      <button type="button" class="nb-bar__new" disabled={!ready} onclick={writeDown}>
+        <Plus size={20} strokeWidth={2.4} aria-hidden="true" /> New
+      </button>
     </nav>
   {:else}
     <div class="nb-bottom">
@@ -788,7 +882,10 @@
           {@render placeButton('Today', active === TAB_TODAY && !covered, showToday, sunIcon)}
         </nav>
       {/if}
-      <FindBar />
+      <button type="button" class="nb-new" disabled={!ready} onclick={writeDown}>
+        <Plus size={19} strokeWidth={2.4} aria-hidden="true" /> New
+      </button>
+      <FindBar here={addingTo} />
       {#if !sideTabs}
         <nav class="nb-places" aria-label="Index and Settings">
           {@render placeButton('Index', insert === 'index', toggleIndex, tagsIcon)}
@@ -798,6 +895,8 @@
     </div>
   {/if}
 </div>
+<CaptureSlip here={addingTo} {keyboard} />
+<KeyboardHelp />
 <FileActions note={kind === 'note' && !covered ? active : null} onLeave={leavePage} tabs={folders.map((f) => f.path)} />
 
 <style>
@@ -967,6 +1066,18 @@
   .nb-actions :global(.nb-link.nb-link) {
     margin-left: 12px;
   }
+  .nb--one .nb-actions :global(.nb-link.nb-link) {
+    min-height: 44px;
+    margin: 0 10px 0 8px;
+    color: var(--color-text-primary);
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .nb-status {
+    margin-right: 10px;
+    white-space: nowrap;
+  }
 
   /* Small buttons on the page and in its tools (WritingTools). */
   .nb :global(.nb-icon) {
@@ -997,16 +1108,7 @@
     height: 40px;
   }
 
-  /* Five of them, beside the folder's name. */
-  .nb--one .nb-actions {
-    gap: 0;
-  }
-  .nb--one .nb-actions :global(.nb-icon) {
-    width: 36px;
-  }
-
-  .nb-head,
-  .nb-foot {
+  .nb-head {
     flex: none;
     display: flex;
     align-items: center;
@@ -1016,14 +1118,6 @@
     padding: 14px 28px 6px;
     color: var(--color-text-secondary);
     font-size: 15px;
-  }
-
-  .nb-foot {
-    box-sizing: border-box;
-    height: 48px;
-    margin: 0 28px;
-    padding: 0;
-    border-top: 1px solid var(--color-border-primary);
   }
 
   .nb :global(.nb-link) {
@@ -1048,8 +1142,6 @@
   .nb :global(.nb-link:disabled) {
     visibility: hidden;
   }
-
-  /* --- Contents --- */
 
   /* --- Tabs down the edge --- */
 
@@ -1263,20 +1355,26 @@
   .nb--bare {
     grid-template-columns: minmax(0, 1fr) 24px;
   }
-  .nb--bare.nb--one {
-    grid-template-columns: minmax(0, 1fr) 0;
-  }
-  .nb--bare.nb--one .nb-edges {
-    display: none;
-  }
-  .nb--bare.nb--one .nb-book {
-    border-radius: 0;
-  }
-
   .nb-places {
     flex: none;
     display: flex;
     gap: 4px;
+  }
+
+  .nb-new {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 17px 0 13px;
+    border: none;
+    border-radius: 6px;
+    background: var(--nb-tab-plain);
+    color: var(--color-text-primary);
+    font-size: 17px;
+    font-weight: 700;
+    cursor: pointer;
   }
 
   .place {
@@ -1312,7 +1410,7 @@
   /* --- One page at a time --- */
 
   .nb--one {
-    grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) 20px;
+    grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
     padding: 4px 0 0;
   }
 
@@ -1322,7 +1420,10 @@
   }
 
   .nb--one .nb-book {
-    border-radius: 0 2px 2px 0;
+    border-radius: 0;
+  }
+  .nb--one .nb-edges {
+    display: none;
   }
 
   .nb--one .nb-left {
@@ -1337,22 +1438,6 @@
      layers of its own. Keep them under whatever covers the page. */
   .nb--one .nb-right {
     isolation: isolate;
-  }
-
-  /* Contents and the chat have the whole width. The page under them keeps
-     its own, so its lines and its place don't move. */
-  .nb--whole .nb-book {
-    grid-column: 1 / -1;
-    border-radius: 0;
-  }
-
-  .nb--whole .nb-right {
-    flex: none;
-    width: calc(100% - 20px);
-  }
-
-  .nb--whole .nb-tabs {
-    display: none;
   }
 
   /* Kept while a leaf slides out of the way, letting touches through. */
@@ -1398,45 +1483,6 @@
     border-radius: 3px;
   }
 
-  .nb--one .nb-tabs {
-    padding: 48px 0 0;
-  }
-
-  /* Strips: the color says which folder, the name is for screen readers. */
-  .nb--one {
-    --edges: 3px;
-  }
-  .nb--one .nb-edges {
-    box-shadow: 3px 1px 5px -1px var(--nb-tab-shadow);
-  }
-  .nb--one .tab-slot {
-    flex: 0 1 66px;
-  }
-  .nb--one .tab {
-    width: 16px;
-    padding: 0;
-    clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 50%, 100% 100%, 0 100%);
-  }
-
-  .nb--one .tab-new,
-  .nb--one .tab-new:hover {
-    justify-content: center;
-    width: 20px;
-    height: 44px;
-    padding: 0;
-  }
-
-  .nb--one .tab--on {
-    width: 20px;
-  }
-
-  .nb--one .tab__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
   .nb-bar {
     grid-area: 4 / 1 / auto / -1;
     display: flex;
@@ -1462,6 +1508,11 @@
     font-size: 14.5px;
     font-weight: 700;
     cursor: pointer;
+  }
+
+  .nb-bar .nb-bar__new {
+    background: var(--nb-tab-plain);
+    color: var(--color-text-primary);
   }
 
   .nb-bar button[aria-pressed='true'] {

@@ -14,6 +14,8 @@
     dialogClass?: string;
     /** Whether clicking the overlay dismisses the modal (default: true) */
     closeOnOverlayClick?: boolean;
+    /** The content takes the focus itself, as soon as it is there. */
+    ownFocus?: boolean;
     /** Content snippet */
     children: Snippet;
   }
@@ -25,6 +27,7 @@
     descriptionId = 'modal-description',
     dialogClass = '',
     closeOnOverlayClick = true,
+    ownFocus = false,
     children,
   }: Props = $props();
 
@@ -91,8 +94,14 @@
     }
   }
 
+  // Before the content is there and takes the focus.
+  $effect.pre(() => {
+    if (isOpen && ownFocus) previouslyFocusedEl = document.activeElement as HTMLElement;
+  });
+
   // When modal opens, save previously focused element and focus the dialog
   $effect(() => {
+    if (isOpen && ownFocus) return;
     if (isOpen) {
       previouslyFocusedEl = document.activeElement as HTMLElement;
       // Use requestAnimationFrame to ensure DOM is ready
