@@ -469,14 +469,14 @@
             }
             scrollEl.addEventListener('scroll', handleScroll, { passive: true });
             const stopFocus = trackFocus(newEditor);
-            const stopOutline = isNotebookLayout() ? trackOutline(path, newEditor, scrollEl) : null;
+            const stopOutline = trackOutline(path, newEditor, scrollEl);
             const measure = scrollEl.querySelector<HTMLElement>('.note-editor__measure');
             const laidOut = isNotebookLayout() && measure ? layOutMargin(newEditor, scrollEl, measure) : null;
             margin = laidOut;
             scrollListener = () => {
               scrollEl.removeEventListener('scroll', handleScroll);
               stopFocus();
-              stopOutline?.();
+              stopOutline();
               laidOut?.stop();
               if (margin === laidOut) margin = null;
             };

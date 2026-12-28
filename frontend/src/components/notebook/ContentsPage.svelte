@@ -28,7 +28,7 @@
   import { getActiveWorkspace, getActiveWorkspaceId, getWorkspaces, setActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { besideDays, chaptersOf, countPages, firstLines, journalLines, type Chapter, type JournalLine } from '@utils/contents';
   import { monthHeading } from '@utils/journal';
-  import { createNameJump, isLetter } from '@utils/listKeys';
+  import { createNameJump, foldLine, folds, isLetter } from '@utils/listKeys';
   import { folderInk, folderOfTab } from '@utils/notebookPages';
   import ArrowRight from 'lucide-svelte/icons/arrow-right';
   import FileText from 'lucide-svelte/icons/file-text';
@@ -81,13 +81,14 @@
 
   const jump = createNameJump();
 
-  /** Up and down go from line to line, right and left unfold and fold. Enter
-   *  goes to a folder's page, and a letter to the next folder with it. */
+  /** Up and down go from line to line. Right unfolds a folder or a note's
+   *  headings and then goes into it, left folds it or goes to the one around. Enter goes to a
+   *  folder's page, and a letter to the next main folder with it. */
   function onKeydown(e: KeyboardEvent): void {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const list = e.currentTarget as HTMLElement;
     const on = document.activeElement as HTMLElement;
-    const lines = [...list.querySelectorAll<HTMLElement>('.chapter__line, .chapter__inside :is(.line, .entry, .chapter__more), .contents__add:enabled, .contents__links button:enabled')];
+    const lines = [...list.querySelectorAll<HTMLElement>('.chapter__line, .chapter__inside :is(.line, .entry, .outline__item, .chapter__more), .contents__add:enabled, .contents__links button:enabled')];
     const at = lines.indexOf(on);
     if (e.key === 'ArrowDown') lines[Math.min(at + 1, lines.length - 1)]?.focus();
     else if (e.key === 'ArrowUp' && at > 0) lines[at - 1].focus();
@@ -102,11 +103,14 @@
       const from = on.closest('.chapters > li')?.querySelector<HTMLElement>('.chapter__line');
       const names = folders.map((line) => line.querySelector('.chapter__name')?.textContent ?? '');
       folders[jump(e.key, names, from ? folders.indexOf(from) : -1)]?.focus();
-    } else if (e.key === 'ArrowRight' && on.matches('.chapter__line[aria-expanded="false"]')) on.click();
+    } else if (e.key === 'ArrowRight' && on.ariaExpanded === 'false' && on.closest('.chapters')) foldLine(on);
+    else if (e.key === 'ArrowRight' && on.ariaExpanded === 'true' && on.closest('.chapters')) lines[at + 1]?.focus();
     else if (e.key === 'ArrowLeft' && on.closest('.chapters')) {
-      const line = on.closest('.chapters > li')?.querySelector<HTMLElement>('.chapter__line');
-      if (on !== line) line?.focus();
-      else if (line?.ariaExpanded === 'true') line.click();
+      if (folds(on)) foldLine(on);
+      else {
+        const around = on.closest('.inside')?.closest('li')?.querySelector<HTMLElement>('.entry');
+        (around ?? on.closest('.chapters > li')?.querySelector<HTMLElement>('.chapter__line'))?.focus();
+      }
     } else return;
     e.preventDefault();
   }

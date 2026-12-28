@@ -82,9 +82,9 @@ You see one page at a time. **Contents**, with your folders, **Today**, **Find o
 - `Esc` closes what is folded out, then the Index or Settings.
 - ``Ctrl+` `` (the key above `Tab`) goes from the page to its folder's list on the left. Press it again, or `Esc`, to go back to where you were typing. On a Mac it is `Ctrl` too.
 - `Ctrl+\` opens Contents at the folder you are in, and closes it again.
-- **In both lists**, `↑` and `↓` go from line to line without opening anything, and `Home` and `End` to the first and last. A letter goes to the next name that starts with it; type more letters to be more exact. `→` and `←` unfold and fold a folder. `Enter` opens a note with the cursor in it, or turns to a folder.
-- The headings under the open note are lines too. `↓` goes into them, and `Enter` puts the cursor at that heading. `Shift+↓` goes past them to the next note.
-- **In a folder's list**, `Space` opens a note while you stay in the list. `←` goes to the folder above, and from a main folder to Contents.
+- **In both lists**, `↑` and `↓` go from line to line without opening anything, and `Home` and `End` to the first and last. A letter goes to the next name that starts with it; type more letters to be more exact. `→` unfolds a folder without opening it, and pressed again goes into it. `←` folds it, or goes to the folder around it. `Enter` opens a note with the cursor in it, or turns to a folder.
+- The headings of the open note are lines under it. A note with two headings or more has a small arrow: click it, or press `→`, to unfold its headings without opening it. `↓` goes into them, and `Enter` opens the note with the cursor at that heading. `Shift+↓` goes past them to the next note, and `←` folds them. In Contents, the headings of the open note are folded too until you unfold them.
+- **In a folder's list**, `Space` opens a note while you stay in the list. `←` goes to the folder above, also from an empty folder, and from a main folder to Contents. When you turn to a folder with the mouse, the cursor is in its list too, so the keys work right away.
 - In the journal, the arrow keys go through the days of the calendar.
 - To see every key on one page, press `Ctrl+/` and choose **Keyboard Shortcuts**.
 - `Ctrl+K` searches, `Ctrl+O` jumps to a note, and `Ctrl+/` lists every command.

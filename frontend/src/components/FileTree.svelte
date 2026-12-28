@@ -39,6 +39,7 @@
   import { exportZip, importFiles, importFolder, importInto, importZip } from '@utils/transferFiles';
   import { restoreItem } from '@stores/trash.svelte';
   import { stayInList } from '@stores/notebook.svelte';
+  import { isCompactLayout } from '@stores/compactLayout.svelte';
   import { getActiveTab, getOpenTabs, tabKind } from '@stores/tabs.svelte';
   import { createNameJump, isLetter } from '@utils/listKeys';
   import { pageName } from '@utils/notebookPages';
@@ -167,7 +168,7 @@
     const row = line.closest<HTMLElement>('[role="treeitem"]');
     const path = row?.dataset.path;
     if (!path) return;
-    const folder = row.ariaExpanded !== null;
+    const folder = row.matches('.folder');
     const opens = folder ? `${path}/.${path.split('/').pop()}.md` : path;
     const another = opens !== getActiveTab();
     if ((folder || stay) && another && tabKind(opens) === 'note') stayInList(opens);
@@ -176,33 +177,55 @@
     if (!folder && !stay && !(another && tabKind(path) === 'note')) onLeave?.();
   }
 
-  /** Arrow keys and letters go through the names, and the arrows unfold and
-   *  fold folders. */
+  /** Arrow keys go through the names and unfolded headings (with Shift past
+   *  those), and unfold and fold folders and notes. Left goes up from the open
+   *  note at once: its headings are there by themselves. Letters go to names. */
   function handleTreeKeydown(e: KeyboardEvent): void {
     const target = e.target as HTMLElement;
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !target.matches('.name-btn')) return;
+    const vertical = e.key === 'ArrowDown' || e.key === 'ArrowUp';
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && !vertical)) return;
+    if (!target.matches('.name-btn, .tree-heading')) return;
     const tree = e.currentTarget as HTMLElement;
     const names = [...tree.querySelectorAll<HTMLElement>('.name-btn')];
     const item = target.closest('[role="treeitem"]');
-    const expanded = item?.getAttribute('aria-expanded');
+    const heading = target.matches('.tree-heading');
+    const folder = !heading && !!item?.matches('.folder');
+    /** The line of the note that a heading is under, or the line itself. */
+    const line = heading ? item!.querySelector<HTMLElement>('.name-btn')! : target;
+    const expanded = heading ? null : item?.getAttribute('aria-expanded');
     const arrow = item?.querySelector<HTMLElement>('.arrow-btn');
-    const at = names.indexOf(target);
-    if (e.key === 'ArrowDown') names[at + 1]?.focus();
-    else if (e.key === 'ArrowUp') names[at - 1]?.focus();
+    const at = names.indexOf(line);
+    /** The next line down, or up with -1. */
+    const beside = (by: 1 | -1): HTMLElement | undefined => {
+      const all = [...tree.querySelectorAll<HTMLElement>('.name-btn, .tree-heading')]
+        .filter((l) => l === target || !e.shiftKey || !l.matches('.tree-heading'));
+      return all[all.indexOf(target) + by];
+    };
+    if (e.key === 'ArrowDown') beside(1)?.focus();
+    else if (e.key === 'ArrowUp') beside(-1)?.focus();
     else if (e.key === 'Home') names[0]?.focus();
     else if (e.key === 'End') names.at(-1)?.focus();
     else if (e.key === 'ArrowRight') {
       if (expanded === 'false') arrow?.click();
-      else if (expanded === 'true') names[at + 1]?.focus();
+      else if (expanded === 'true') beside(1)?.focus();
     } else if (e.key === 'ArrowLeft') {
-      if (expanded === 'true') arrow?.click();
+      if (heading) line.focus();
+      else if (expanded === 'true' && arrow?.dataset.own === undefined) arrow?.click();
       else item?.parentElement?.closest('[role="treeitem"]')?.querySelector<HTMLElement>('.name-btn')?.focus();
     } else if (isLetter(e)) {
       names[jump(e.key, names.map((n) => n.textContent ?? ''), at)]?.focus();
     } else if (onOpen) return; // the book opens things its own way
-    else if (e.key === 'Enter') openLine(target, false);
+    else if (heading && (e.key === 'Enter' || e.key === ' ')) {
+      const path = (item as HTMLElement).dataset.path!;
+      const another = path !== getActiveTab();
+      // A narrow window shows the note or the tree, not both.
+      const enter = e.key === 'Enter' || isCompactLayout();
+      if (another && !enter) stayInList(path);
+      target.click();
+      if (!another && enter) onLeave?.();
+    } else if (e.key === 'Enter') openLine(target, false);
     else if (e.key === ' ') {
-      if (arrow) arrow.click();
+      if (folder) arrow?.click();
       else openLine(target, true);
     } else if (e.key === 'Escape' && onLeave && getMultiSelectionCount() === 0) onLeave();
     else return;
@@ -226,7 +249,9 @@
         const isInputFocused = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
         const isEditorFocused = activeEl?.closest?.('[contenteditable="true"]');
         const isModalOpen = document.querySelector('.modal-overlay, .context-menu-overlay, [role="dialog"]');
-        if (isInputFocused || isEditorFocused || isModalOpen) return;
+        // On a heading it would take the whole note.
+        const isHeadingFocused = activeEl?.matches('.tree-heading');
+        if (isInputFocused || isEditorFocused || isHeadingFocused || isModalOpen) return;
 
         const multiCount = getMultiSelectionCount();
         if (multiCount > 1) {

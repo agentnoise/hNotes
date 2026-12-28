@@ -25,11 +25,12 @@
     {
       name: 'In the file tree',
       keys: [
-        [['↑', '↓'], 'Line by line'],
+        [['↑', '↓'], 'Line by line, also through the headings'],
+        [['Shift', '↓'], 'Past the headings'],
         [['Home', 'End'], 'First and last line'],
         [['→', '←'], 'Unfold and fold, or go up a folder'],
         [['A–Z'], 'To the next name with that letter'],
-        [['Enter'], 'Open it'],
+        [['Enter'], 'Open it, or go to that heading'],
         [['Space'], 'Open it and stay in the tree'],
         [['Delete'], 'Move it to the trash'],
         [['Esc'], 'Back to the note'],

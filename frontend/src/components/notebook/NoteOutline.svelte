@@ -1,33 +1,36 @@
 <script lang="ts">
   /**
-   * NoteOutline — the headings of the open note, as links to them. The one
-   * being read is marked. Under the note's name on the left page, or beside
-   * the text when the note uses both pages.
+   * NoteOutline — the headings of a note, as links to them. The one being read
+   * is marked. Under the note's name on the left page, or beside the text when
+   * the note uses both pages.
    */
-  import { getCurrentHeading, getHeadings, goToHeading } from '@stores/noteOutline.svelte';
+  import { chooseHeading, getCurrentHeading, getOutline } from '@stores/noteOutline.svelte';
 
   interface Props {
     note: string;
-    /** Called when a heading was chosen, so a one-page window can turn to it. */
+    /** Opens the note, when a heading of another one is chosen. */
+    onOpen?: () => void;
+    /** Called when a heading of the open note was chosen, so a one-page window can turn to it. */
     onGo?: () => void;
   }
-  let { note, onGo }: Props = $props();
+  let { note, onOpen = () => {}, onGo }: Props = $props();
 
-  const headings = $derived(getHeadings(note));
+  const headings = $derived(getOutline(note));
 </script>
 
-<ul class="outline" aria-label="Headings">
-  {#each headings as heading, i (heading.pos)}
+<ul class="outline" aria-label="Headings" data-note={note}>
+  {#each headings as heading, i (i)}
     <li>
       <button
         type="button"
         class="outline__item"
-        class:outline__item--on={i === getCurrentHeading()}
+        class:outline__item--on={i === getCurrentHeading(note)}
         style:padding-left="{12 + heading.depth * 14}px"
-        aria-current={i === getCurrentHeading() ? 'location' : undefined}
+        aria-current={i === getCurrentHeading(note) ? 'location' : undefined}
         onclick={() => {
-          goToHeading(i);
-          onGo?.();
+          let another = false;
+          chooseHeading(note, i, () => (another = true));
+          (another ? onOpen : onGo)?.();
         }}>{heading.text}</button
       >
     </li>

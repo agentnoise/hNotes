@@ -1266,6 +1266,117 @@ async function checkBook(browser, origin, cookie, storage) {
     await desk.waitForSelector('.ProseMirror-focused');
     await desk.context().close();
   });
+  await step('Right unfolds a folder at any depth without opening it, and Left goes up from everywhere', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    const until = (name) => desk.waitForFunction((n) => document.activeElement?.querySelector('.entry__name, .chapter__name')?.textContent.trim() === n, name);
+    const press = async (...keys) => { for (const key of keys) await desk.keyboard.press(key); };
+    const onPage = (name) => desk.waitForSelector(`.folder-page__name:text-is("${name}")`);
+    // In Contents.
+    await press('Control+\\', 'p');
+    await until('Projects');
+    await press('ArrowRight', 'ArrowRight');
+    await until('Active');
+    await press('ArrowRight', 'ArrowRight');
+    await until('Lamp');
+    await press('ArrowRight', 'ArrowRight');
+    await until('Desk lamp');
+    if (!desk.url().includes('Copper')) throw new Error('an arrow key opened a folder');
+    await press('ArrowLeft');
+    await until('Lamp');
+    await press('ArrowLeft', 'ArrowLeft');
+    await until('Active');
+    await press('ArrowLeft', 'ArrowLeft');
+    await until('Projects');
+    await press('Control+\\');
+    // An empty folder has a way out.
+    await desk.click('.entry:has-text("Reading")');
+    await press('ArrowRight');
+    await until('Completed');
+    await press('Enter');
+    await onPage('Completed');
+    await desk.waitForFunction(() => document.activeElement?.matches('.folder-tools__note'));
+    await press('ArrowLeft');
+    await onPage('Reading');
+    await until('Completed');
+    await press('ArrowLeft');
+    await onPage('Learning');
+    await until('Reading');
+    // With the mouse the cursor goes to the list too, and stays there.
+    await desk.click('.entry-open');
+    await onPage('Reading');
+    await desk.waitForTimeout(400);
+    await until('Completed');
+    await desk.click('.folder-page .trail__link:has-text("Learning")');
+    await onPage('Learning');
+    await desk.waitForTimeout(400);
+    await until('Reading');
+    await desk.click('.tab--folder:has-text("Projects")');
+    await onPage('Projects');
+    await desk.waitForTimeout(400);
+    await until('Active');
+    await desk.context().close();
+  });
+  await step('Right unfolds the headings of a note that is not open, in Contents and in a folder', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    const until = (name) => desk.waitForFunction((n) => (document.activeElement?.querySelector('.entry__name, .chapter__name') ?? document.activeElement)?.textContent.trim() === n, name);
+    const press = async (...keys) => { for (const key of keys) await desk.keyboard.press(key); };
+    const there = async () => {
+      await at(desk, 'Desk lamp.md');
+      await desk.waitForSelector('.outline__item--on:has-text("The dimmer")');
+      await desk.waitForTimeout(500);
+      const top = await desk.evaluate(() => document.querySelector('.ProseMirror h3').getBoundingClientRect().top - document.querySelector('.note-editor__content').getBoundingClientRect().top);
+      if (Math.abs(top - 16) > 6) throw new Error(`the heading is ${top}px from the top`);
+    };
+    await press('Control+\\', 'p');
+    await until('Projects');
+    for (const name of ['Active', 'Lamp', 'Desk lamp']) {
+      await press('ArrowRight', 'ArrowRight');
+      await until(name);
+    }
+    await press('ArrowRight');
+    await desk.waitForSelector('.contents .outline__item:has-text("Finish")');
+    if (shots) await desk.screenshot({ path: path.join(shots, `${storage['hnotes-notebook-color']}-contents-headings.png`) });
+    if (!desk.url().includes('Copper')) throw new Error('Right opened the note');
+    if (await desk.locator('.outline__item--on').count()) throw new Error('a heading of a closed note is marked');
+    await press('ArrowRight');
+    await until('Parts');
+    await press('ArrowLeft');
+    await until('Desk lamp');
+    await press('ArrowLeft');
+    await gone(desk, '.contents .outline__item');
+    await until('Desk lamp');
+    await press('ArrowRight');
+    await desk.waitForSelector('.contents .outline__item');
+    await press('ArrowDown', 'ArrowDown', 'ArrowDown');
+    await until('The dimmer');
+    await press('Enter');
+    await there();
+    await gone(desk, '.contents');
+    await desk.waitForSelector('.ProseMirror-focused');
+    // From the open note Left goes up at once, and its headings stay.
+    await press('Control+`');
+    await until('Desk lamp');
+    await press('ArrowLeft');
+    await desk.waitForSelector('.folder-page__name:text-is("Active")');
+    await until('Lamp');
+    // In a folder: Space shows a heading and stays in the list.
+    await press('ArrowRight', 'ArrowRight');
+    await until('Desk lamp');
+    await press('ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown');
+    await until('The dimmer');
+    await press(' ');
+    await there();
+    await until('The dimmer');
+    // With the mouse.
+    await desk.click('.entry-fold[data-own]');
+    await gone(desk, '.outline__item');
+    await desk.click('.entry-fold[data-own]');
+    await desk.waitForSelector('.outline__item');
+    // The same heading in Contents, with the note open already.
+    await press('Control+\\');
+    await desk.waitForSelector('.contents');
+    await desk.context().close();
+  });
   await step('Ctrl+` from a table and a PDF goes to Contents, and to the folder when that is beside it', async () => {
     const desk = await open({ viewport: { width: 1280, height: 860 } });
     await desk.goto(origin + BOOKS, { waitUntil: 'networkidle' });
@@ -1984,12 +2095,76 @@ async function chooseFlorence(page) {
   await page.click('.artwork[aria-label^="View of Florence"]');
 }
 
+async function openWorkspaces(page) {
+  await page.locator('button:has-text("Settings"), button[aria-label*="Settings" i]').first().click();
+  await page.locator(`${SETTINGS} button:has-text("Workspaces")`).first().click();
+  await page.waitForSelector('.workspace-section');
+}
+
 async function openAppearance(page) {
   await page.locator('button:has-text("Settings"), button[aria-label*="Settings" i]').first().click();
   await page.locator(`${SETTINGS} button:has-text("Appearance")`).first().click();
 }
 
 /** Clicks through Settings: to Notebook, dark, a reload, and back again. */
+/** The warning about notes that go with the server's container. The server
+ *  here isn't in one, so its answer is made up. */
+async function checkStorageWarning(browser, origin, cookie, look) {
+  const problems = [];
+  const [name, value] = cookie.split('=');
+  const answer = (route, risky) => {
+    const folder = new URL(route.request().url()).searchParams.get('path');
+    return route.fulfill({ json: { kept: !risky(folder), data_dir: '/tmp', data_dir_kept: true } });
+  };
+  const run = async (what, viewport, risky, check) => {
+    const context = await browser.newContext({ viewport });
+    try {
+      await context.addCookies([{ name, value, url: origin }]);
+      await context.addInitScript((s) => Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)), look.storage);
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on('pageerror', (e) => problems.push(`storage warning: script error: ${e.message}`));
+      await page.route('**/system/storage-check**', (route) => answer(route, risky));
+      await page.goto(`${origin}/notes/Learning/Copper.md`, { waitUntil: 'networkidle' });
+      await check(page, (shot) => shots && page.screenshot({ path: path.join(shots, `${look.name}-storage-${shot}.png`) }));
+    } catch (e) {
+      problems.push(`${look.name}, storage warning, ${what}: ${e.message.split('\n')[0]}`);
+    }
+    await context.close();
+  };
+  const NOTICE = '.storage-notice .storage-warning';
+  for (const [size, viewport] of [['desk', { width: 1280, height: 860 }], ['phone', { width: 390, height: 844 }]]) {
+    await run(`a workspace at risk, ${size}`, viewport, () => true, async (page, shot) => {
+      await page.waitForSelector(NOTICE);
+      await shot(size);
+      for (const slip of await inaccessible(page, '.storage-notice')) problems.push(`${look.name}, storage warning: ${slip}`);
+      const box = await page.locator(NOTICE).boundingBox();
+      if (box.x < 0 || box.x + box.width > viewport.width) throw new Error('wider than the window');
+      await page.click('.storage-notice button:has-text("Not now")');
+      await page.waitForFunction((s) => !document.querySelector(s), NOTICE);
+    });
+  }
+  await run('picking a folder', { width: 1280, height: 860 }, (folder) => folder !== '/tmp' && !folder.includes('hnotes-browser-test'), async (page, shot) => {
+    await page.waitForTimeout(600);
+    if (await page.locator('.storage-warning').count()) throw new Error('warns about a folder that is kept');
+    const notice = await page.evaluate(() => document.querySelector('.storage-notice')?.getBoundingClientRect().height ?? 0);
+    if (notice) throw new Error(`leaves an empty box of ${notice}px`);
+    await openWorkspaces(page);
+    await page.click('.create-btn');
+    await page.fill('#workspace-root-input', '/');
+    await page.waitForSelector('.workspace-form .storage-warning');
+    await page.click('.choose-folder-btn');
+    await page.waitForSelector('.dir-modal .storage-warning');
+    await shot('picker');
+    for (const slip of await inaccessible(page, '.dir-modal .storage-warning')) problems.push(`${look.name}, storage warning: ${slip}`);
+    await page.click('.dir-modal button:has-text("Go to /tmp")');
+    await page.waitForFunction(() => document.querySelector('.dir-current')?.textContent.trim() === '/tmp' && !document.querySelector('.dir-modal .storage-warning'));
+    await page.click('.dir-select-btn');
+    await page.waitForFunction(() => document.querySelector('#workspace-root-input')?.value === '/tmp' && !document.querySelector('.storage-warning'));
+  });
+  return problems;
+}
+
 /** The keyboard in Classic: the file tree, and the page with all shortcuts. */
 async function checkClassicKeys(browser, origin, cookie, storage) {
   const problems = [];
@@ -2106,6 +2281,144 @@ async function checkClassicKeys(browser, origin, cookie, storage) {
     await onLine('Copper');
     await gone(page, '.focusbar');
     await press('Escape');
+  });
+  await step('The headings of the open note are under its line, and Enter puts the cursor at one', async () => {
+    const onHeading = (name, p = page) => p.waitForFunction((n) => document.activeElement?.matches('.tree-heading') && document.activeElement.textContent.trim() === n, name);
+    const marked = (name, p = page) => p.waitForSelector(`.tree-heading.on:has-text("${name}")`);
+    const scrolled = () => page.locator('.note-editor__content').evaluate((e) => e.scrollTop);
+    const load = async (p = page) => {
+      await p.goto(origin + LAMP_NOTE, { waitUntil: 'networkidle' });
+      await p.locator('.mermaid-embed .me-svg').waitFor();
+      await p.waitForSelector('.ProseMirror-focused');
+    };
+    await load();
+    await press('Control+`');
+    await onLine('Desk lamp');
+    const start = await scrolled();
+    for (const name of ['Parts', 'Circuit', 'The dimmer']) {
+      await press('ArrowDown');
+      await onHeading(name);
+    }
+    if ((await scrolled()) !== start) throw new Error('the note scrolled before Enter');
+    await press('Enter');
+    await page.waitForSelector('.ProseMirror-focused');
+    await marked('The dimmer');
+    await page.waitForTimeout(150);
+    const top = await page.evaluate(() => document.querySelector('.ProseMirror h3').getBoundingClientRect().top - document.querySelector('.note-editor__content').getBoundingClientRect().top);
+    if (Math.abs(top - 16) > 4) throw new Error(`the heading is ${top}px from the top`);
+    if ((await page.evaluate(() => getSelection().anchorNode?.parentElement.closest('h3')?.textContent.trim())) !== 'The dimmer') throw new Error('the cursor is elsewhere');
+    // Space goes there and stays; Delete is not for a heading.
+    await press('Control+`', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Space');
+    await marked('Bending the arm');
+    await onHeading('Bending the arm');
+    if (shots) await page.screenshot({ path: path.join(shots, `${storage['theme-preference'] ?? 'classic'}-headings.png`) });
+    await press('Delete');
+    await page.waitForTimeout(200);
+    if (await page.locator('.modal-dialog').count()) throw new Error('Delete on a heading asks to delete the note');
+    // Left goes back to the note, Shift past the headings.
+    await press('ArrowLeft');
+    await onLine('Desk lamp');
+    await press('Shift+ArrowDown');
+    if (!(await page.evaluate(() => document.activeElement.matches('.name-btn')))) throw new Error('Shift+Down stops at a heading');
+    await press('Shift+ArrowUp');
+    await onLine('Desk lamp');
+    // Space on the note's own line leaves them unfolded.
+    await press('Space');
+    await page.waitForSelector('.tree-heading');
+    // Left goes up from the open note at once; the arrow folds its headings.
+    await press('ArrowLeft');
+    await onLine('Lamp');
+    await page.waitForSelector('.tree-heading');
+    await page.click('[aria-label="Hide headings"]');
+    await gone(page, '.tree-heading');
+    // Still so after a reload.
+    await load();
+    await press('Control+`'); // unfolds the folders around it
+    await page.waitForSelector('[aria-label="Show headings"]');
+    if (await page.locator('.tree-heading').count()) throw new Error('they unfold again after a reload');
+    await press('ArrowRight');
+    await page.waitForSelector('.tree-heading');
+    await press('ArrowRight');
+    await onHeading('Parts');
+    await page.click('[aria-label="Hide headings"]');
+    await gone(page, '.tree-heading');
+    await page.click('[aria-label="Show headings"]');
+    // The mouse, and reading on.
+    await page.click('.tree-heading:has-text("Bending the arm")');
+    await marked('Bending the arm');
+    await page.locator('.note-editor__content').evaluate((e) => e.scrollTo(0, 0));
+    await page.waitForFunction(() => !document.querySelector('.tree-heading.on')?.textContent.includes('Bending'));
+    // Another note takes them away.
+    await page.goto(`${origin}/notes/Learning/Copper.md`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.ProseMirror-focused');
+    if (await page.locator('.tree-heading, [aria-label="Hide headings"]').count()) throw new Error('a note with one heading has a list');
+    const phone = await open({ width: 390, height: 844 }, '/');
+    await load(phone);
+    await phone.keyboard.press('Control+`');
+    await phone.waitForTimeout(400);
+    if (shots) await phone.screenshot({ path: path.join(shots, 'classic-phone-headings.png') });
+    await phone.click('.tree-heading:has-text("Finish")');
+    await gone(phone, '.drawer-open');
+    await phone.waitForTimeout(300);
+    if (!(await phone.evaluate(() => [...document.querySelectorAll('.ProseMirror h2')].at(-1).getBoundingClientRect().top < innerHeight))) throw new Error('the phone does not go to the heading');
+    await phone.context().close();
+  });
+  await step('Right unfolds the headings of a note that is not open, and Enter opens it at one', async () => {
+    const onHeading = (name) => page.waitForFunction((n) => document.activeElement?.matches('.tree-heading') && document.activeElement.textContent.trim() === n, name);
+    const reach = async (name) => { // no longer than the tree
+      for (let n = 0; n < 30 && (await page.evaluate(() => document.activeElement.textContent.trim())) !== name; n++) await press('ArrowDown');
+      await onLine(name);
+    };
+    const near = async (sel, from = '.note-editor__content') => {
+      await page.waitForTimeout(500);
+      const top = await page.evaluate(([s, f]) => document.querySelector(s).getBoundingClientRect().top - document.querySelector(f).getBoundingClientRect().top, [sel, from]);
+      if (Math.abs(top - 16) > 6) throw new Error(`the heading is ${top}px from the top`);
+    };
+    const copper = async () => {
+      await page.goto(`${origin}/notes/Learning/Copper.md`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.ProseMirror-focused');
+      await press('Control+`');
+      await onLine('Copper');
+      await reach('Projects');
+      await press('ArrowRight');
+      await reach('Active');
+      await press('ArrowRight');
+      await reach('Lamp');
+      await press('ArrowRight');
+      await reach('Desk lamp');
+    };
+    await copper();
+    if (await page.locator('.tree-heading').count()) throw new Error('unfolded by itself');
+    await press('ArrowRight');
+    await page.waitForSelector('.tree-heading:has-text("Finish")');
+    await at('/Copper.md');
+    if (await page.locator('.tree-heading.on').count()) throw new Error('a heading of a closed note is marked');
+    await press('ArrowRight');
+    await onHeading('Parts');
+    await press('ArrowLeft');
+    await onLine('Desk lamp');
+    await press('ArrowLeft');
+    await gone(page, '.tree-heading');
+    await press('ArrowRight');
+    await page.waitForSelector('.tree-heading');
+    for (let n = 0; n < 3; n++) await press('ArrowDown');
+    await onHeading('The dimmer');
+    await press('Enter');
+    await at('/Desk lamp.md');
+    await page.waitForSelector('.ProseMirror-focused');
+    await page.waitForSelector('.tree-heading.on:has-text("The dimmer")');
+    await near('.ProseMirror h3');
+    if ((await page.evaluate(() => getSelection().anchorNode?.parentElement.closest('h3')?.textContent.trim())) !== 'The dimmer') throw new Error('the cursor is elsewhere');
+    // Space opens it there too, and stays on the heading.
+    await copper();
+    await press('ArrowRight');
+    await page.waitForSelector('.tree-heading');
+    for (let n = 0; n < 3; n++) await press('ArrowDown');
+    await press('Space');
+    await at('/Desk lamp.md');
+    await page.waitForSelector('.tree-heading.on:has-text("The dimmer")');
+    await stays(() => onHeading('The dimmer'));
+    await near('.ProseMirror h3');
   });
   await step('Tables and PDFs are left and entered too', async () => {
     for (const [url, line] of [['/databases/parts', 'parts'], ['/pdfs/Learning/Reading/Buck converters.pdf', 'Buck converters']]) {
@@ -2415,6 +2728,7 @@ async function checkLook(browser, look) {
       }
       await context.close();
     }
+    if (part !== 'screens') problems.push(...(await checkStorageWarning(browser, origin, cookie, look)));
     if (part !== 'screens' && look.name === 'notebook-light') problems.push(...(await checkBook(browser, origin, cookie, look.storage)));
     if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkClassicKeys(browser, origin, cookie, look.storage)));
     if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkSwitching(browser, origin, cookie)));

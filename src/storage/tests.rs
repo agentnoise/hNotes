@@ -1792,3 +1792,20 @@ fn pdf_annotations_follow_a_rename_and_a_folder_move() {
     assert_eq!(doc["pdf_path"], "Archive/Lamp/docs/b.pdf");
     assert_eq!(doc["annotations"][0]["id"], "1");
 }
+
+#[test]
+fn test_tree_says_which_notes_have_headings() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+    fs::write(root.join("a.md"), "---\n# x: 1\n---\n## One\n\ntext\n\n### Two\n").unwrap();
+    fs::write(root.join("b.md"), "# Only one\n\n```\n# code\n```\n#\n").unwrap();
+    let has = |name: &str| engine.get_file_tree().unwrap().iter().find(|n| n.name == name).unwrap().has_headings;
+    assert!(has("a.md"));
+    assert!(!has("b.md"));
+    // A changed note is read again.
+    fs::write(root.join("b.md"), "# Only one\n\n# And another, of another length\n").unwrap();
+    assert!(has("b.md"));
+    let json = serde_json::to_value(engine.get_file_tree().unwrap()).unwrap();
+    assert_eq!(json[0]["has_headings"], true);
+}

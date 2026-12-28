@@ -36,13 +36,13 @@
 
 <div class="folder-page" style:--folder-color="var(--nb-tab-{color})">
   <FolderPictureBand {folder} {color} />
-  <div class="folder-page__scroll">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="folder-page__scroll" onkeydown={(e) => onFolderKeydown(e, keys)}>
     {#if parent}<FolderTrail folder={parent} onOpen={onOpenFolder} />{/if}
     <FolderTitle {folder} {name} />
 
     {#if entries.length}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="folder-page__list" onkeydown={(e) => onFolderKeydown(e, keys)}>
+      <div class="folder-page__list">
         <FolderEntries nodes={entries} {active} {onOpenFolder} {onOpenPage} {onGo} />
       </div>
     {:else if !isLoading()}

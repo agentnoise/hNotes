@@ -35,6 +35,7 @@ pub mod search;
 #[cfg(feature = "embed-ui")]
 pub mod spa;
 pub mod state;
+pub mod storage_check;
 pub mod system;
 pub mod tags;
 pub mod templates;
@@ -185,6 +186,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ai/complete", post(ai::complete))
         .route("/system/list-directory", get(system::list_directory))
         .route("/system/create-directory", post(system::create_directory))
+        .route("/system/storage-check", get(storage_check::storage_check))
         .route("/auth/status", get(auth::auth_status))
         .route("/auth/setup", post(auth::setup_pincode))
         .route("/auth/login", post(auth::login))

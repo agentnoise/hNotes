@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use super::helpers::overview_note_name;
@@ -9,6 +10,7 @@ use super::types::{FileNode, NOTE_EXT, PDF_EXT, WHITEBOARD_EXT, WNOTE_EXT};
 use super::StorageEngine;
 use crate::databases::HNOTESDB_EXT_BARE;
 use crate::icons::IconMeta;
+use crate::mdtext::heading_lines;
 
 /// Convert a SystemTime to epoch seconds as u64.
 /// Returns None if the time is before the epoch or conversion fails.
@@ -16,6 +18,25 @@ fn system_time_to_epoch(time: SystemTime) -> Option<u64> {
     time.duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .ok()
+}
+
+/// Whether a note has two headings or more. Reads the note only when it has
+/// changed since the last time, as the tree is fetched often.
+fn has_headings(path: &Path, meta: &fs::Metadata) -> bool {
+    type Seen = HashMap<PathBuf, (Option<SystemTime>, u64, bool)>;
+    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
+    let seen = SEEN.get_or_init(Mutex::default);
+    let stamp = (meta.modified().ok(), meta.len());
+    if let Some(&(modified, len, found)) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        if (modified, len) == stamp {
+            return found;
+        }
+    }
+    let Ok(text) = fs::read_to_string(path) else { return false };
+    let lines: Vec<&str> = text.lines().collect();
+    let found = heading_lines(&lines).iter().filter(|(_, _, t)| !t.is_empty()).count() > 1;
+    seen.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (stamp.0, stamp.1, found));
+    found
 }
 
 impl StorageEngine {
@@ -116,6 +137,7 @@ impl StorageEngine {
                         is_whiteboard: false,
                         is_written_note: false,
                         is_pdf: false,
+                        has_headings: false,
                         icon,
                     });
                 } else {
@@ -133,7 +155,9 @@ impl StorageEngine {
                         let is_written_note = ext == Some(WNOTE_EXT);
                         let is_pdf = ext == Some(PDF_EXT);
 
-                        let (modified, created, size) = fs::metadata(&path)
+                        let meta = fs::metadata(&path);
+                        let has_headings = ext == Some(NOTE_EXT) && meta.as_ref().is_ok_and(|m| has_headings(&path, m));
+                        let (modified, created, size) = meta
                             .map(|m| {
                                 let mod_time = m.modified().ok().and_then(system_time_to_epoch);
                                 let cre_time = m.created().ok().and_then(system_time_to_epoch);
@@ -157,6 +181,7 @@ impl StorageEngine {
                             is_whiteboard,
                             is_written_note,
                             is_pdf,
+                            has_headings,
                             icon,
                         });
                     }

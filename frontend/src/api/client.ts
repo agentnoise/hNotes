@@ -9,7 +9,7 @@
 // Domain modules:
 //   http.ts          — request<T>, requestText, requestStream, retry,
 //                      timeout, ApiRequestError, isAuthEndpoint, RequestOptions
-//   system.ts        — health, listDirectory, createDirectory, getFileTree
+//   system.ts        — health, listDirectory, checkStorage, createDirectory, getFileTree
 //   notes.ts         — notes CRUD, move, trash, tags, batch
 //   assets.ts        — uploadAsset, listAssets
 //   search.ts        — searchNotes
@@ -32,6 +32,7 @@ export {
 export {
   healthCheck,
   listDirectory,
+  checkStorage,
   createDirectory,
   getFileTree,
 } from './system';

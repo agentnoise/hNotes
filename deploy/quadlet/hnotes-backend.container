@@ -4,6 +4,8 @@ Description=hnotes backend
 [Container]
 Image=ghcr.io/agentnoise/hnotes-backend:latest
 Pod=hnotes.pod
+# Your notes, settings and keys. Keep this line, and make your workspaces
+# inside /home/hnotes/data: anything outside it is deleted by an update.
 Volume=%h/.config/containers/hnotes:/home/hnotes/data:Z
 Environment=HNOTES_PORT=9080
 Environment=HNOTES_DATA_DIR=/home/hnotes/data

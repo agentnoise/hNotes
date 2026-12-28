@@ -5,6 +5,8 @@ hnotes runs as two containers: `hnotes-backend` (the server and your data) and `
 - [Docker or Podman with compose](#compose) is the quickest way.
 - [Podman with systemd](#podman-with-systemd-quadlet) starts hnotes at boot and can update it, without a compose tool.
 
+> **Your notes must be on a mapped volume.** Updating replaces the container, and everything in it that isn't on a volume is deleted. The setups below map one to `/home/hnotes/data`: keep that line, and put every workspace inside that folder. See [Keep your notes on a mapped volume](#keep-your-notes-on-a-mapped-volume).
+
 Then read [Security](#security) before you let anyone else reach it.
 
 ## Compose
@@ -20,7 +22,7 @@ With Podman, use `podman compose` instead of `docker compose` here and below.
 Open `http://<your server>:8383`, then:
 
 1. **Choose a PIN or password** of at least 6 characters. Do it straight away: whoever opens a new server first sets it.
-2. **Create a workspace**, the folder your notes live in. Click **Choose Folder…**, then **+ New Folder**, and make one inside `/home/hnotes/data`. Anything outside that folder is lost when the container is replaced.
+2. **Create a workspace**, the folder your notes live in. Click **Choose Folder…**, then **+ New Folder**, and make one inside `/home/hnotes/data`, such as `/home/hnotes/data/Notes`. **Anything outside that folder is lost when the container is replaced**, and hnotes warns you if you pick one.
 
 ### Keeping notes in a folder you can see
 
@@ -67,6 +69,44 @@ sudo loginctl enable-linger "$USER"     # keep it running when you're logged out
 Open `http://<your server>:8383` and set it up as [above](#compose).
 
 To change the port, edit `PublishPort=` in `hnotes.pod`, then run `systemctl --user daemon-reload` and `systemctl --user restart hnotes-pod.service`.
+
+## Keep your notes on a mapped volume
+
+A container's own disk goes away with the container, and every update makes a new container. Restarting doesn't, so a wrong setup can look fine until the first update. Two things have to be right:
+
+1. **A named volume or a folder is mapped to `/home/hnotes/data`.** Each setup above has this line:
+
+   | Setup | Line |
+   |---|---|
+   | Quadlet | `Volume=%h/.config/containers/hnotes:/home/hnotes/data:Z` |
+   | Compose | `- data:/home/hnotes/data` |
+   | `docker run`, `podman run` | `-v hnotes_data:/home/hnotes/data` |
+
+   Without it, Docker and Podman make a volume with a random name, and the next container starts with an empty one.
+2. **Your workspaces are inside `/home/hnotes/data`.** Their folders are listed in Settings → Workspaces. `/home/hnotes/Notes`, for example, is *not* on the volume.
+
+hnotes checks both and shows a warning when notes would be lost.
+
+### Moving notes that aren't on the volume
+
+Do this **before** you update or remove the container. The commands use `podman` and a container called `hnotes-backend`; put your own in their place (`podman ps` lists them).
+
+**The workspace is outside `/home/hnotes/data`,** for example in `/home/hnotes/Notes`. Copy it in:
+
+```sh
+podman exec hnotes-backend cp -a /home/hnotes/Notes /home/hnotes/data/Notes
+```
+
+Then in Settings → Workspaces, edit the workspace and change its root path to `/home/hnotes/data/Notes`. Check that your notes are there before you update.
+
+**Nothing is mapped to `/home/hnotes/data`.** First do the step above if your workspace is outside that folder. Then close hnotes in your browser and copy the data out **while the container is running**. From a stopped container, Podman can copy nothing without saying so.
+
+```sh
+podman cp hnotes-backend:/home/hnotes/data ./hnotes-data
+ls ./hnotes-data        # your workspace's folder should be in here
+```
+
+Map that folder to `/home/hnotes/data` as in [Keeping notes in a folder you can see](#keeping-notes-in-a-folder-you-can-see), and start a new container. Keep the old one until you've seen your notes in the new one.
 
 ## Security
 
@@ -144,7 +184,7 @@ Only do this when your proxy is the only way in, with the port on `127.0.0.1` as
 
 ## Updating
 
-Back up first (below), then:
+Back up first (below), and check that your notes are [on a mapped volume](#keep-your-notes-on-a-mapped-volume): updating deletes everything that isn't. Then:
 
 ```sh
 docker compose pull && docker compose up -d
@@ -156,7 +196,7 @@ To stay on one version, replace `latest` with a version number in the image name
 
 ## Backups
 
-Everything is in the data folder: notes, databases, settings, and the keys that unlock saved secrets. Stop hnotes while you copy it, so no database is caught mid-write.
+Everything is in the data folder, as long as your workspaces are inside it: notes, databases, settings, and the keys that unlock saved secrets. Stop hnotes while you copy it, so no database is caught mid-write.
 
 ```sh
 docker compose stop

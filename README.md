@@ -30,7 +30,7 @@ curl -fsSLO https://raw.githubusercontent.com/agentnoise/hNotes/master/deploy/co
 docker compose up -d        # or: podman compose up -d
 ```
 
-Open `http://<your server>:8383` and choose a PIN or password straight away: whoever opens a new server first sets it. The [server guide](documentation/install_server.md) covers HTTPS, backups, updates, and running under systemd with Podman.
+Open `http://<your server>:8383` and choose a PIN or password straight away: whoever opens a new server first sets it. Make your workspace inside `/home/hnotes/data`, the folder on the mapped volume: anything outside it is [deleted when you update](documentation/install_server.md#keep-your-notes-on-a-mapped-volume). The [server guide](documentation/install_server.md) covers HTTPS, backups, updates, and running under systemd with Podman.
 
 > [!WARNING]
 > One PIN or password protects the whole server, and there are no separate accounts. That's fine on a home network. To reach it from outside, choose a long password and use HTTPS, or better, a VPN: see [Security](documentation/install_server.md#security).
