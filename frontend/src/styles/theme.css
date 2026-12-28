@@ -3113,6 +3113,7 @@ body {
   background: var(--color-surface-primary);
   min-width: 0;
   overflow: auto;
+  outline: none; /* takes the focus only for a page without a cursor */
 }
 
 .app-empty-state {

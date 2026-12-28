@@ -4,7 +4,7 @@
  * Extracted from App.svelte's onMount cleanup pattern. The shortcuts:
  *   - Ctrl/Cmd+K — toggle the search panel (open if closed, close if open)
  *   - Ctrl/Cmd+\ — toggle the file-tree sidebar, or Contents
- *   - Ctrl+` — to the folder's list and back (Notebook)
+ *   - Ctrl+` — to the file tree, or the folder's list, and back
  *   - Ctrl/Cmd+/ — toggle the command palette (§65)
  *   - Ctrl/Cmd+O — toggle the quick switcher (§65)
  *
@@ -35,7 +35,7 @@ export interface KeyboardShortcutOptions {
   closeSearch: () => void;
   /** Toggle the file-tree sidebar, or Contents. Not on ⌘B, which is bold. */
   toggleSidebar: () => void;
-  /** From the page to the folder's list and back (Notebook only). */
+  /** From the page to the file tree, or the folder's list, and back. */
   toggleList?: () => void;
   /** Toggle the command palette (§65). */
   toggleCommandPalette: () => void;

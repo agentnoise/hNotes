@@ -3,7 +3,7 @@
 Cropped and resized for hNotes. Every picture is free to use: marked CC0 by the
 Cleveland Museum of Art, The Metropolitan Museum of Art or the Art Institute of
 Chicago, public domain on Wikimedia Commons, or a photo by NASA, which doesn't
-claim copyright on its pictures and doesn't endorse hNotes (checked 2026-12-23).
+claim copyright on its pictures and doesn't endorse hNotes (checked 2026-12-23 and 2026-12-27).
 
 | File | Work | By | Source |
 |---|---|---|---|
@@ -53,3 +53,57 @@ claim copyright on its pictures and doesn't endorse hNotes (checked 2026-12-23).
 | `the-bedroom.webp` | The Bedroom | Vincent van Gogh, 1889 | <https://www.artic.edu/artworks/28560> (CC0) |
 | `vesuvius.webp` | The Eruption of Vesuvius | Pierre-Jacques Volaire, 1771 | <https://www.artic.edu/artworks/57996> (CC0) |
 | `water-lily-pond.webp` | Water Lily Pond | Claude Monet, 1917–19 | <https://www.artic.edu/artworks/97933> (CC0) |
+| `acanthus.webp` | Acanthus | William Morris, designed 1876 | <https://www.artic.edu/artworks/52412> (CC0) |
+| `almond-blossom.webp` | Almond Blossom | Vincent van Gogh, 1890 | <https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Almond_blossom_-_Google_Art_Project.jpg> (public domain) |
+| `andes.webp` | Heart of the Andes | Frederic Edwin Church, 1859 | <https://www.metmuseum.org/art/collection/search/10481> (CC0) |
+| `april-shower.webp` | An April Shower: a view from Binsey Ferry near Oxford | William Turner of Oxford, 1842 | <https://www.artic.edu/artworks/183043> (CC0) |
+| `arcueil-aqueduct.webp` | The Arcueil Aqueduct at Sceaux Railroad Crossing | Armand Guillaumin, 1874 | <https://www.artic.edu/artworks/33212> (CC0) |
+| `attersee.webp` | On the Attersee | Gustav Klimt, 1900 | <https://commons.wikimedia.org/wiki/File:Gustav_Klimt_-_Attersee_-_Google_Art_Project.jpg> (public domain) |
+| `bamboo-stream.webp` | Bamboo-Covered Stream in Spring Rain | Xia Chang, 1441 | <https://www.artic.edu/artworks/68041> (CC0) |
+| `basket-of-apples.webp` | The Basket of Apples | Paul Cézanne, about 1893 | <https://www.artic.edu/artworks/111436> (CC0) |
+| `bay-of-marseille.webp` | The Bay of Marseille, Seen from L’Estaque | Paul Cézanne, about 1885 | <https://www.artic.edu/artworks/16487> (CC0) |
+| `brooklyn-bridge.webp` | Brooklyn Bridge | Henry Ward Ranger, 1899 | <https://www.artic.edu/artworks/16545> (CC0) |
+| `butterfly-fabric.webp` | Furnishing fabric with butterflies | Lancaster Prints, 1856 | <https://www.artic.edu/artworks/9415> (CC0) |
+| `cat-on-a-cushion.webp` | Winter: Cat on a Cushion | Théophile-Alexandre Steinlen, 1909 | <https://www.artic.edu/artworks/51719> (CC0) |
+| `dandelion.webp` | Dandelion, from Köhler’s Medicinal Plants | Germany, 1887 | <https://commons.wikimedia.org/wiki/File:Taraxacum_officinale_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-135.jpg> (public domain) |
+| `december-wood.webp` | A Spinney in December | William Fraser Garden, 1882 | <https://www.metmuseum.org/art/collection/search/896020> (CC0) |
+| `deserted-villa.webp` | Evening in Italy, the Deserted Villa | Samuel Palmer, 1845 | <https://www.artic.edu/artworks/181521> (CC0) |
+| `dragon-and-tiger.webp` | Tiger, from the Dragon and Tiger screens | Sesson Shūkei, about 1546–56 | <https://clevelandart.org/art/1959.136.2> (CC0) |
+| `driving-rain.webp` | Driving Rain at Shōno | Utagawa Hiroshige, 1833 | <https://clevelandart.org/art/1948.306> (CC0) |
+| `grand-canal.webp` | The Grand Canal, Venice | Canaletto, 1730s | <https://www.metmuseum.org/art/collection/search/438102> (CC0) |
+| `harvesters.webp` | The Harvesters | Pieter Bruegel the Elder, 1565 | <https://www.metmuseum.org/art/collection/search/435809> (CC0) |
+| `herring-net.webp` | The Herring Net | Winslow Homer, 1885 | <https://www.artic.edu/artworks/25865> (CC0) |
+| `horse-fair.webp` | The Horse Fair | Rosa Bonheur, 1852–55 | <https://www.metmuseum.org/art/collection/search/435702> (CC0) |
+| `hummingbirds.webp` | Hummingbirds | Ernst Haeckel, 1904 | <https://commons.wikimedia.org/wiki/File:Haeckel_Trochilidae.jpg> (public domain) |
+| `hunters-in-the-snow.webp` | Hunters in the Snow | Pieter Bruegel the Elder, 1565 | <https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_(Winter)_-_Google_Art_Project.jpg> (public domain) |
+| `irises.webp` | Irises at Yatsuhashi (Eight Bridges) | Ogata Kōrin, after 1709 | <https://www.metmuseum.org/art/collection/search/39664> (CC0) |
+| `jellyfish.webp` | Jellyfish | Ernst Haeckel, 1904 | <https://commons.wikimedia.org/wiki/File:Haeckel_Discomedusae_8.jpg> (public domain) |
+| `jupiter.webp` | The Planet Jupiter, 1880 | Étienne Léopold Trouvelot, 1881 | <https://commons.wikimedia.org/wiki/File:Trouvelot_-_Jupiter_-_1880.jpg> (public domain) |
+| `kitchen-utensils.webp` | Kitchen Utensils with Leeks, Fish, and Eggs | Jean-Siméon Chardin, about 1734 | <https://clevelandart.org/art/1980.37> (CC0) |
+| `longchamp.webp` | The Races at Longchamp | Édouard Manet, 1866 | <https://www.artic.edu/artworks/81533> (CC0) |
+| `moon-gazers.webp` | Two Men Contemplating the Moon | Caspar David Friedrich, about 1825–30 | <https://www.metmuseum.org/art/collection/search/438417> (CC0) |
+| `moths.webp` | Moths | Ernst Haeckel, 1904 | <https://commons.wikimedia.org/wiki/File:Haeckel_Tineida.jpg> (public domain) |
+| `mushrooms.webp` | Mushrooms | Ernst Haeckel, 1904 | <https://commons.wikimedia.org/wiki/File:Haeckel_Basimycetes.jpg> (public domain) |
+| `northeaster.webp` | Northeaster | Winslow Homer, 1895 | <https://www.metmuseum.org/art/collection/search/11130> (CC0) |
+| `oxbow.webp` | View from Mount Holyoke after a Thunderstorm (The Oxbow) | Thomas Cole, 1836 | <https://www.metmuseum.org/art/collection/search/10497> (CC0) |
+| `parliament-fire.webp` | The Burning of the Houses of Lords and Commons | J. M. W. Turner, 1835 | <https://clevelandart.org/art/1942.647> (CC0) |
+| `piece-of-turf.webp` | The Large Piece of Turf | Albrecht Dürer, 1503 | <https://commons.wikimedia.org/wiki/File:Albrecht_D%C3%BCrer_-_The_Large_Piece_of_Turf,_1503_-_Google_Art_Project.jpg> (public domain) |
+| `planetary-orbits.webp` | The orbits of the planets around the Earth | Andreas Cellarius, 1661 | <https://commons.wikimedia.org/wiki/File:Cellarius_Harmonia_Macrocosmica_-_Planisphaerium_Ptolemaicum.jpg> (public domain) |
+| `ponte-lugano.webp` | View of Ponte Lugano on the Anio | Giovanni Battista Piranesi, 1763 | <https://www.artic.edu/artworks/19> (CC0) |
+| `poppy-field.webp` | Poppy Field, Giverny | Claude Monet, 1890–91 | <https://www.artic.edu/artworks/4783> (CC0) |
+| `ptolemy-map.webp` | World map after Ptolemy | Ulm, 1482 | <https://commons.wikimedia.org/wiki/File:1482_Ulm_Ptolemy_World_Map.jpg> (public domain) |
+| `red-fuji.webp` | South Wind, Clear Sky (Red Fuji) | Katsushika Hokusai, about 1830–32 | <https://www.metmuseum.org/art/collection/search/36490> (CC0) |
+| `scholars-books.webp` | Books and Scholars’ Accoutrements | Yi Taek-gyun, late 1800s | <https://clevelandart.org/art/2011.37> (CC0) |
+| `sea-anemones.webp` | Sea anemones | Ernst Haeckel, 1904 | <https://commons.wikimedia.org/wiki/File:Haeckel_Actiniae.jpg> (public domain) |
+| `sea-snails.webp` | Sea snails | Ernst Haeckel, 1904 | <https://commons.wikimedia.org/wiki/File:Haeckel_Prosobranchia.jpg> (public domain) |
+| `solar-eclipse.webp` | Total Eclipse of the Sun, 1878 | Étienne Léopold Trouvelot, 1881 | <https://commons.wikimedia.org/wiki/File:Trouvelot_-_Total_eclipse_of_the_sun_-_1878.jpg> (public domain) |
+| `sphinx.webp` | Approach of the Simoom, Desert at Gizeh | Louis Haghe after David Roberts, 1849 | <https://clevelandart.org/art/2012.263> (CC0) |
+| `starry-night.webp` | The Starry Night | Vincent van Gogh, 1889 | <https://commons.wikimedia.org/wiki/File:Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg> (public domain) |
+| `starry-night-rhone.webp` | Starry Night over the Rhône | Vincent van Gogh, 1888 | <https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg> (public domain) |
+| `sumida-rain.webp` | Light Rain on the Embankment of the Sumida River | Utagawa Hiroshige, about 1840 | <https://clevelandart.org/art/1940.988> (CC0) |
+| `titlark.webp` | Prairie Titlark, from The Birds of America | John James Audubon, 1830 | <https://www.metmuseum.org/art/collection/search/918311> (CC0) |
+| `view-of-delft.webp` | View of Delft | Johannes Vermeer, about 1660–61 | <https://commons.wikimedia.org/wiki/File:Vermeer-view-of-delft.jpg> (public domain) |
+| `winter-night.webp` | Winter Night in a Dutch Town | Jacob Cats, 1797 | <https://clevelandart.org/art/1965.76> (CC0) |
+| `wooded-slope.webp` | Wooded Slope at Unterach on the Attersee | Gustav Klimt, 1916 | <https://commons.wikimedia.org/wiki/File:Gustav_Klimt_-_Waldabhang_bei_Unterach_am_Attersee_(1916).jpg> (public domain) |
+| `yellow-house.webp` | The Yellow House | Vincent van Gogh, 1888 | <https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_The_yellow_house_(%27The_street%27).jpg> (public domain) |
+| `young-hare.webp` | Young Hare | Albrecht Dürer, 1502 | <https://commons.wikimedia.org/wiki/File:Albrecht_D%C3%BCrer_-_Hare,_1502_-_Google_Art_Project.jpg> (public domain) |

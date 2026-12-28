@@ -31,7 +31,7 @@ export function registerBuiltinCommands(): void {
   registerCommand({ id: 'view.focus', title: 'Toggle Focus Mode', group: 'View', run: toggleFocusMode });
   registerCommand({ id: 'view.sidebar', title: 'Toggle Sidebar', group: 'View', keybinding: '⌘\\', when: () => !isNotebookLayout(), run: toggleNavigation });
   registerCommand({ id: 'view.contents', title: 'Contents', group: 'View', keybinding: '⌘\\', when: isNotebookLayout, run: toggleNavigation });
-  registerCommand({ id: 'view.keys', title: 'Keyboard Shortcuts', group: 'View', when: isNotebookLayout, run: () => showKeys(true) });
+  registerCommand({ id: 'view.keys', title: 'Keyboard Shortcuts', group: 'View', run: () => showKeys(true) });
   registerCommand({ id: 'nav.search', title: 'Search Notes', group: 'Navigation', keybinding: '⌘K', run: openSearch });
   registerCommand({ id: 'nav.switcher', title: 'Go to Note…', group: 'Navigation', keybinding: '⌘O', run: openSwitcher });
   registerCommand({ id: 'view.graph', title: 'Open Global Graph', group: 'View', run: openGraph });

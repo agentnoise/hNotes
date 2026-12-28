@@ -35,6 +35,7 @@ How hnotes features work. The guides are written as notes in hnotes itself, and 
 - [Workspaces](Workspaces.md)
 - [Workspace switcher shortcuts](Workspace%20switcher%20shortcuts.md)
 - [Tabs](Tabs.md)
+- [Keyboard shortcuts](Keyboard%20shortcuts.md)
 - [Multi-select in the file tree](Multi-select%20in%20the%20file%20tree.md)
 - [Drag and drop in the file tree](Drag%20and%20drop%20in%20the%20file%20tree.md)
 - [PDFs](PDFs.md)

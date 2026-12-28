@@ -8,7 +8,7 @@ Click **Banner** in the toolbar above the note. (It's only there while the note 
 
 - **Upload** a picture from your computer.
 - **Browse** the pictures already in this workspace.
-- Choose an **Artwork**: 46 pictures come with hnotes, from paintings, prints and patterns to maps and photos from space. The one you set is copied into your workspace.
+- Choose an **Artwork**: 100 pictures come with hnotes, from paintings, prints and patterns to maps and photos from space. The one you set is copied into your workspace.
 - Paste a picture, or drop one onto the window.
 - Type the path of a picture in the workspace.
 

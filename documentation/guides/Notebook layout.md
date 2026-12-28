@@ -11,7 +11,7 @@ The choice is for this device only, so your phone and your computer can differ. 
 ## Find your way
 
 - **Folder tabs** open the folder's page on the left. Click a subfolder to unfold it in place. The arrow that appears beside it turns to the subfolder's own page.
-- **The bookmarks along the top** are the last five pages you used, each in its folder's color. A bookmark keeps its place, and a new page replaces the one you haven't used for longest.
+- **The ribbons along the top** are bookmarks for the last five pages you used, each in its folder's color with the name beside it. The open page's ribbon lies over the top of the page. A bookmark keeps its place, and a new page replaces the one you haven't used for longest.
 - **Dashed lines** are places to add something. **New folder** under the folder tabs makes a main folder. The line at the end of a folder's list adds to that folder: **New note**, **Folder**, **Upload** or **More**. A new folder doesn't take you away from your page; click **Open** in the message to go to it.
 - **Add files:** **Upload** brings Markdown files and PDFs into that folder, or drop them on the page. **More** has a new database or whiteboard, a whole folder or a ZIP to upload, and the folder as a ZIP to download.
 - **Today** opens the [Today](Today.md) page.
@@ -28,7 +28,7 @@ In a folder's list, the icon shows what each page is: a note, a table, a PDF, ha
 
 Point at a folder's tab, or at its line in Contents, and click the three dots, or right-click it:
 
-- **Color, icon and picture** changes how it looks. There are 46 pictures to choose from, or use your own image. The icon beside the name on a folder's page opens the same choices. The color and icon also show in Classic's sidebar once you choose them.
+- **Color, icon and picture** changes how it looks. There are 100 pictures to choose from, or use your own image. The icon beside the name on a folder's page opens the same choices. The color and icon also show in Classic's sidebar once you choose them.
 - **Move up** and **Move down** change the order, or drag the tab or line to its new place. The order also applies to Classic.
 - **Tab on the edge** gives the folder a tab or takes it away. Subfolders can have one too.
 
@@ -73,7 +73,7 @@ On a narrow page there is no margin, so they sit under their paragraph. To ask s
 
 ## On a phone
 
-You see one page at a time. **Contents**, with your folders, **Today**, **Find or ask** and **New** are at the bottom. The bookmarks of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
+You see one page at a time. **Contents**, with your folders, **Today**, **Find or ask** and **New** are at the bottom. The ribbons of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
 
 ## With the keyboard
 
