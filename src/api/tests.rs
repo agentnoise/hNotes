@@ -4677,6 +4677,25 @@ async fn test_list_directory_default_path_when_omitted() {
     }
 }
 
+#[tokio::test]
+async fn test_storage_check_answers_for_a_folder_that_does_not_exist() {
+    use crate::api::storage_check::StorageCheckResponse;
+
+    let (app, tmp) = test_app();
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/storage-check?path=/no/such/folder")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: StorageCheckResponse = body_json(res.into_body()).await;
+    assert_eq!(body.data_dir, tmp.path().to_string_lossy());
+}
+
 // ─── Import Tests ─────────────────────────────────────────────────────
 
 /// Build a multipart/form-data body for the import endpoint.

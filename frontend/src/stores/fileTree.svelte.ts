@@ -412,6 +412,13 @@ export async function moveNodes(paths: string[], destination: string): Promise<n
 }
 
 /** Find a node in the tree by its path. Returns null if not found. */
+/** Keep `has_headings` right for a note that was edited: the tree is not
+ *  fetched again for that. */
+export function noteHeadings(path: string, some: boolean): void {
+  const node = findNodeByPath(path);
+  if (node && !!node.has_headings !== some) node.has_headings = some;
+}
+
 export function findNodeByPath(path: string): FileNode | null {
   function search(nodes: FileNode[]): FileNode | null {
     for (const node of nodes) {

@@ -35,6 +35,7 @@
   import PdfPickerModal from '@components/PdfPickerModal.svelte';
   import GitHistoryModal from '@components/GitHistoryModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
+  import StorageNotice from '@components/StorageNotice.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import {
     checkAuthStatus,
@@ -363,6 +364,7 @@
   {#if getWorkspaces().length === 0}
     <EmptyWorkspaceCTA />
   {/if}
+  <StorageNotice />
 {/if}
 
 <!-- Auth overlays: full-page, render on top of the main app (or in place

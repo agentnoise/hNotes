@@ -38,6 +38,8 @@
   import { formatFileSize, formatRelativeTime } from '@utils/format';
   import { isPluginFilePath } from '@utils/pluginFileViewers';
   import FileTreeNode from './FileTreeNode.svelte';
+  import TreeHeadings from './TreeHeadings.svelte';
+  import { hasOutline, isOutlineShown, toggleOutline } from '@stores/noteOutline.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
   import {
@@ -164,6 +166,9 @@
     }
     return false;
   })());
+  // Notes with headings unfold too, in the Classic layout; the open one by itself.
+  let hasHeadings = $derived(!isFolder && !treeOpen?.() && hasOutline(node));
+  let headingsShown = $derived(hasHeadings && isOutlineShown(node.path, selected));
   let multiSelected = $derived(isMultiSelected(node.path));
   let displayName = $derived(
     node.is_dir
@@ -751,7 +756,7 @@
     class:has-overview={hasOverview}
     draggable="true"
   role="treeitem"
-  aria-expanded={isFolder ? expanded : undefined}
+  aria-expanded={isFolder ? expanded : hasHeadings ? headingsShown : undefined}
   aria-selected={selected || multiSelected}
   ondragstart={handleDragStart}
   ondragover={handleDragOver}
@@ -773,6 +778,20 @@
         onclick={handleArrowClick}
       >
         {#if expanded}
+          <ChevronDown size={14} strokeWidth={2} />
+        {:else}
+          <ChevronRight size={14} strokeWidth={2} />
+        {/if}
+      </button>
+    {:else if hasHeadings}
+      <button
+        class="arrow-btn"
+        data-own={selected ? '' : undefined}
+        aria-label={headingsShown ? 'Hide headings' : 'Show headings'}
+        title={headingsShown ? 'Hide headings' : 'Show headings'}
+        onclick={() => void toggleOutline(node.path, selected)}
+      >
+        {#if headingsShown}
           <ChevronDown size={14} strokeWidth={2} />
         {:else}
           <ChevronRight size={14} strokeWidth={2} />
@@ -895,6 +914,10 @@
       </span>
     {/if}
   </div>
+
+  {#if headingsShown}
+    <TreeHeadings note={node.path} onOpen={() => openTabStore(node.path, { preview: true })} />
+  {/if}
 
   <!-- Children (recursive) -->
   {#if isFolder && expanded && node.children}
@@ -1044,6 +1067,13 @@
     justify-content: center;
     flex-shrink: 0;
     color: var(--color-text-tertiary);
+    position: relative;
+  }
+  /* As high as the line: beside it, a click opens the folder. */
+  .arrow-btn::after {
+    content: '';
+    position: absolute;
+    inset: -9px -7px;
   }
   .arrow-btn :global(svg) {
     width: 12px;
@@ -1266,6 +1296,10 @@
 
     .children {
       padding-left: 10px;
+    }
+
+    .arrow-btn::after {
+      inset: -14px -9px;
     }
 
     .node-row {

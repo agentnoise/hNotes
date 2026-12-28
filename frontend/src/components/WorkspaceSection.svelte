@@ -30,6 +30,7 @@
   import { isAbsolutePath } from '@utils/pathUtils';
   import ConfirmModal from './ConfirmModal.svelte';
   import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
+  import StorageWarning from './StorageWarning.svelte';
   import Pencil from 'lucide-svelte/icons/pencil';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import type { Workspace } from '@app-types/index';
@@ -259,6 +260,7 @@
           ><Trash2 size={14} strokeWidth={1.75} /></button>
         </div>
       </div>
+      <StorageWarning path={workspace.root_path} />
     {/each}
 
     {#if workspaces.length === 0}
@@ -302,6 +304,9 @@
           >Browse...</button>
         </div>
         <span class="form-hint">Type the absolute path or use "Browse" to navigate the server's filesystem.</span>
+        {#if formRootPath.trim() !== editingWorkspace?.root_path}
+          <StorageWarning path={formRootPath} />
+        {/if}
       </div>
 
       {#if !editingWorkspace}

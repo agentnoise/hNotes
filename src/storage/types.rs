@@ -79,6 +79,10 @@ pub struct FileNode {
     /// display a PDF icon and open the file in the in-app PDF viewer.
     #[serde(default)]
     pub is_pdf: bool,
+    /// Whether this note has two headings or more, so a list can unfold them
+    /// without opening it. Left out when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_headings: bool,
     /// Per-object icon metadata for the §11 tile+glyph renderer (color + glyph).
     /// `None` means the item uses its default rendering (grey folder-tile for
     /// folders, quiet chip-less glyph for file leaves).

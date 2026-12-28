@@ -3,6 +3,7 @@
   import { createWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { basename } from '@utils/pathUtils';
   import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
+  import StorageWarning from './StorageWarning.svelte';
   import { showToast } from '@stores/toast.svelte';
   import {
     STARTER_FOLDERS_HINT,
@@ -134,6 +135,7 @@
         <div class="cta-path-display" title={selectedPath ?? ''}>
           {selectedPath}
         </div>
+        {#if selectedPath}<StorageWarning path={selectedPath} />{/if}
         <div class="cta-name-row">
           <input
             type="text"

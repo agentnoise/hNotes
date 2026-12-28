@@ -2,6 +2,7 @@
   import { listDirectory, createDirectory, ApiRequestError } from '@api/client';
   import type { DirectoryEntry } from '@app-types/index';
   import { joinPath, pathBreadcrumbs } from '@utils/pathUtils';
+  import StorageWarning from './StorageWarning.svelte';
   import Folder from 'lucide-svelte/icons/folder';
   import FileText from 'lucide-svelte/icons/file-text';
 
@@ -257,6 +258,10 @@
         {/if}
       </ul>
 
+      {#if currentPath}
+        <div class="dir-warning"><StorageWarning path={currentPath} onGo={load} /></div>
+      {/if}
+
       <footer class="dir-footer">
         <div class="dir-current" title={currentPath ?? ''}>
           {currentPath ?? ''}
@@ -273,6 +278,14 @@
 {/if}
 
 <style>
+  .dir-warning {
+    padding: 0 16px 8px;
+  }
+
+  .dir-warning:empty {
+    display: none;
+  }
+
   .dir-backdrop {
     position: fixed;
     inset: 0;

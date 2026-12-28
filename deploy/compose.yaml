@@ -13,6 +13,8 @@ services:
     restart: unless-stopped
     volumes:
       # Everything hnotes keeps is in here: your notes, settings and keys.
+      # Keep this line, and make your workspaces inside /home/hnotes/data:
+      # anything outside it is deleted when the container is updated.
       - data:/home/hnotes/data
     healthcheck:
       test: ["CMD", "hnotes-backend", "--health-check"]

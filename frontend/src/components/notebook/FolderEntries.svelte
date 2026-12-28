@@ -2,7 +2,8 @@
   /**
    * FolderEntries — what a folder holds, as a list on the left page. A
    * subfolder unfolds in place, and a button beside it then turns to its own
-   * page. The open note has its headings under it.
+   * page. Notes with headings unfold too; the open one has them under it by
+   * itself, except in Contents.
    */
   import type { FileNode } from '@app-types/index';
   import FolderEntries from './FolderEntries.svelte';
@@ -10,7 +11,7 @@
   import FileMenu from '@components/notebook/FileMenu.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import { getUnfolded, toggleUnfolded } from '@stores/notebook.svelte';
-  import { getHeadings } from '@stores/noteOutline.svelte';
+  import { hasOutline, isOutlineShown, toggleOutline } from '@stores/noteOutline.svelte';
   import { openFileMenu } from '@utils/fileMenu';
   import { folderDrag } from '@utils/folderDrag';
   import { kindLabel, pageName } from '@utils/notebookPages';
@@ -46,7 +47,9 @@
 
 <ul class="entries" class:entries--dotted={dotted}>
   {#each nodes as node (node.path)}
-    {@const unfolded = node.is_dir && getUnfolded().includes(node.path)}
+    {@const own = !dotted && node.path === active}
+    {@const headed = !node.is_dir && hasOutline(node)}
+    {@const unfolded = node.is_dir ? getUnfolded().includes(node.path) : headed && isOutlineShown(node.path, own)}
     <li>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="entry-row" data-file={node.path} data-kind={node.is_dir ? 'folder' : 'page'} use:folderDrag={node.is_dir ? node.path : null} oncontextmenu={openFileMenu}>
@@ -56,7 +59,7 @@
           class:entry--folder={node.is_dir}
           class:entry--on={node.path === active}
           aria-current={node.path === active ? 'page' : undefined}
-          aria-expanded={node.is_dir && node.children?.length ? unfolded : undefined}
+          aria-expanded={headed || (node.is_dir && node.children?.length) ? unfolded : undefined}
           title={node.is_dir ? node.name : pageName(node.path)}
           onclick={() => choose(node)}
         >
@@ -76,9 +79,23 @@
             {#if dotted}<i class="entry__dots" aria-hidden="true"></i>{/if}
             {#if kind}<span class="entry__kind">{kind}</span>{/if}
             <span class="entry__about">{formatShortDate(node.modified)}</span>
+            <span class="entry__room"></span>
           {/if}
         </button>
-        {#if unfolded}
+        {#if headed}
+          <button
+            type="button"
+            class="entry-fold"
+            data-own={own ? '' : undefined}
+            tabindex="-1"
+            onclick={() => void toggleOutline(node.path, own)}
+            aria-label="{unfolded ? 'Hide' : 'Show'} the headings of {pageName(node.path)}"
+            title={unfolded ? 'Hide headings' : 'Show headings'}
+          >
+            {#if unfolded}<ChevronDown size={16} strokeWidth={2} aria-hidden="true" />{:else}<ChevronRight size={16} strokeWidth={2} aria-hidden="true" />{/if}
+          </button>
+        {/if}
+        {#if node.is_dir && unfolded}
           <button
             type="button"
             class="entry-open"
@@ -91,13 +108,13 @@
         {/if}
         <FileMenu path={node.path} folder={node.is_dir} name={node.is_dir ? node.name : pageName(node.path)} />
       </div>
-      {#if unfolded}
+      {#if node.is_dir && unfolded}
         <div class="inside">
           <FolderEntries nodes={node.children ?? []} {dotted} {active} {onOpenFolder} {onOpenPage} {onGo} />
         </div>
-      {:else if !dotted && node.path === active && getHeadings(active).length > 1}
+      {:else if unfolded}
         <div class="inside inside--headings">
-          <NoteOutline note={node.path} {onGo} />
+          <NoteOutline note={node.path} onOpen={() => onOpenPage(node.path)} onGo={dotted ? () => onOpenPage(node.path) : onGo} />
         </div>
       {/if}
     </li>
@@ -178,6 +195,30 @@
     color: var(--color-text-secondary);
   }
 
+  /* Dates line up with the numbers of the folders, before their arrows. */
+  .entry__room {
+    flex: none;
+    width: 16px;
+  }
+  .entry-fold {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-left: -36px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+  .entry-fold:hover {
+    background: var(--color-surface-hover);
+  }
+
   .entry-open {
     flex: none;
     display: flex;
@@ -233,6 +274,11 @@
     .entry-open {
       width: 44px;
       height: 44px;
+    }
+    .entry-fold {
+      width: 44px;
+      height: 44px;
+      margin-left: -46px;
     }
   }
 

@@ -60,7 +60,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 ]
 ```
 
-**What's listed**: folders, notes (`.md`), databases (`.hnotesdb`), whiteboards, written notes (`.wnote`) and PDFs, each with its `is_*` flag. Names starting with `.` and symlinks are skipped. Files of a type a plugin enabled in this workspace opens (manifest `client.viewers`, e.g. `.stl`) are listed too, with no flag; the app opens them at `/files/<path>`.
+**What's listed**: folders, notes (`.md`), databases (`.hnotesdb`), whiteboards, written notes (`.wnote`) and PDFs, each with its `is_*` flag. A note with two headings or more also has `has_headings: true`. Names starting with `.` and symlinks are skipped. Files of a type a plugin enabled in this workspace opens (manifest `client.viewers`, e.g. `.stl`) are listed too, with no flag; the app opens them at `/files/<path>`.
 
 **Scoped Tree Example** (`GET /api/v1/files?root=Documents`):
 
@@ -457,6 +457,7 @@ Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-
 | ------ | --------------------------------- | ------------------------------------------------- |
 | GET    | `/api/v1/system/list-directory`   | List a directory on the backend's filesystem      |
 | POST   | `/api/v1/system/create-directory` | Create a subdirectory on the backend's filesystem |
+| GET    | `/api/v1/system/storage-check`    | Whether a folder outlasts the server's container  |
 | GET    | `/api/v1/version`                 | Get the backend's compiled version                |
 
 These endpoints replaced the legacy `POST /api/v1/system/pick-directory` (the native OS folder picker via `rfd`), which was removed because it only worked when the backend and browser ran on the same machine. The frontend now ships an in-app `DirectoryBrowserModal.svelte` that walks the backend's filesystem over these two HTTP endpoints — see `documentation/` (or `frontend/context.md` → Workspace Architecture) for the UI side.
@@ -489,6 +490,18 @@ Returns the entries of a directory on the backend's filesystem so the browser ca
 - `400 Bad Request` — path is not a directory (`InvalidInput`).
 - `404 Not Found` — path does not exist.
 - `500 Internal Server Error` — filesystem error.
+
+#### `GET /api/v1/system/storage-check`
+
+**Query**: `?path=<absolute_path>` (the folder may not exist yet)
+
+```json
+{ "kept": false, "data_dir": "/home/hnotes/data", "data_dir_kept": true }
+```
+
+- `kept` (boolean): `false` when the server runs in a Podman, Docker or Kubernetes container and the folder isn't on a mapped volume or folder, so its files are lost when the container is replaced. A volume without a name counts as not mapped.
+- `data_dir` (string): The server's data folder.
+- `data_dir_kept` (boolean): The same for the data folder.
 
 #### `POST /api/v1/system/create-directory`
 

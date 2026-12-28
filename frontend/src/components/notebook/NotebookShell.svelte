@@ -456,12 +456,11 @@
     turnTo('right');
   }
 
+  /** Turn to a folder. The cursor goes to its list, so the arrow keys work
+   *  from there; going up, to the folder that was open. */
   function openFolder(node: FileNode): void {
-    closeLeaf();
-    hideInsert();
-    holdFolder(null);
-    turnTo('left');
-    void ensureOverviewNote(node, { preview: true });
+    const below = shownFolder.startsWith(`${node.path}/`) ? shownFolder.split('/').slice(0, node.path.split('/').length + 1).join('/') : undefined;
+    void enterFolder(node.path, below);
   }
 
   /** Before the open page (or a folder around it) goes to the trash: to the
@@ -517,7 +516,7 @@
     focusList();
   }
 
-  /** Turn to a folder's page with the keyboard, on to its list. */
+  /** Turn to a folder's page, and to its list: the line of `from`, or the first. */
   async function enterFolder(path: string, from?: string): Promise<void> {
     const node = findFolder(getTree(), path);
     if (!node) return;
@@ -533,7 +532,9 @@
     if (listed) focusList(from);
   }
 
-  const lineFile = (line: HTMLElement): string => line.closest<HTMLElement>('[data-file]')?.dataset.file ?? '';
+  /** The file of a line, also when it is a heading of one. */
+  const lineFile = (line: HTMLElement): string =>
+    line.closest<HTMLElement>('[data-note]')?.dataset.note ?? line.closest<HTMLElement>('[data-file]')?.dataset.file ?? '';
 
   const folderKeys: FolderKeys = {
     jump: createNameJump(),
@@ -576,6 +577,14 @@
     }
     holdFolder(null);
     openPage(node.path);
+  }
+
+  function pageFromContents(path: string): void {
+    const same = path === active;
+    holdFolder(null);
+    openPage(path);
+    // The editor of another note takes the cursor by itself.
+    if (same && !onePage) void focusPage();
   }
 
   function showOrLeaveContents(): void {
@@ -712,7 +721,7 @@
           {#if insert === 'index'}
             <TagsPage onClose={closeInsert} />
           {:else if insert === 'contents'}
-            <ContentsPage {active} onOpen={openFromContents} onOpenPage={(path) => (holdFolder(null), openPage(path))} onConversations={talkFromContents} onEnterFolder={(path) => void enterFolder(path)} />
+            <ContentsPage {active} onOpen={openFromContents} onOpenPage={pageFromContents} onConversations={talkFromContents} onEnterFolder={(path) => void enterFolder(path)} />
           {:else}
             <SettingsPages side="left" onClose={closeInsert} />
           {/if}

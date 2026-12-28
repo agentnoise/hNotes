@@ -45,15 +45,33 @@ export interface FolderKeys {
   onOut: () => void;
 }
 
+/** Unfold or fold what is under a line: a folder, or a note's headings. */
+export function foldLine(line: HTMLElement): void {
+  (line.parentElement?.querySelector<HTMLElement>(':scope > .entry-fold') ?? line).click();
+}
+
+/** Whether Left folds this line. Not the open note: its headings are there by
+ *  themselves, so Left goes up from it at once. */
+export function folds(line: HTMLElement): boolean {
+  return line.ariaExpanded === 'true' && !line.parentElement?.querySelector(':scope > .entry-fold[data-own]');
+}
+
 /** The keys of a folder's list: lines are `.entry`, the days of the journal
- *  `.days__item`, and headings under the open note `.outline__item`. */
+ *  `.days__item`, and headings under a note `.outline__item`. New note,
+ *  where an empty folder starts, only has the ways out. */
 export function onFolderKeydown(e: KeyboardEvent, keys: FolderKeys): void {
   const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp';
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && !arrow)) return;
   const list = e.currentTarget as HTMLElement;
   const on = document.activeElement as HTMLElement | null;
-  if (!on?.matches('.entry, .days__item, .outline__item')) return;
   const lines = [...list.querySelectorAll<HTMLElement>('.days__item, .entry')];
+  if (on?.matches('.folder-tools__note') && !e.shiftKey) {
+    if (e.key === 'ArrowLeft') keys.onOut();
+    else if (e.key === 'ArrowUp') lines.at(-1)?.focus();
+    else return;
+    return e.preventDefault();
+  }
+  if (!on?.matches('.entry, .days__item, .outline__item')) return;
   const heading = on.matches('.outline__item');
   const folder = on.matches('.entry--folder') ? on.closest<HTMLElement>('[data-file]')?.dataset.file : undefined;
   const go = (to: HTMLElement | null | undefined): void => to?.focus();
@@ -62,7 +80,7 @@ export function onFolderKeydown(e: KeyboardEvent, keys: FolderKeys): void {
     el.closest('.inside')?.closest('li')?.querySelector<HTMLElement>('.entry') ?? null;
 
   if (arrow) {
-    // Through the headings of the open note, or past them with Shift.
+    // Through unfolded headings, or past them with Shift.
     const all = [...list.querySelectorAll<HTMLElement>('.days__item, .entry, .outline__item')]
       .filter((l) => l === on || !e.shiftKey || !l.matches('.outline__item'));
     const next = all[all.indexOf(on) + (e.key === 'ArrowDown' ? 1 : -1)];
@@ -71,10 +89,10 @@ export function onFolderKeydown(e: KeyboardEvent, keys: FolderKeys): void {
   } else if (e.key === 'Home') go(lines[0]);
   else if (e.key === 'End') go(lines.at(-1));
   else if (e.key === 'ArrowRight') {
-    if (on.ariaExpanded === 'false') on.click();
+    if (on.ariaExpanded === 'false') foldLine(on);
     else if (!heading) go(on.closest('li')?.querySelector<HTMLElement>('.inside :is(.entry, .outline__item)'));
   } else if (e.key === 'ArrowLeft') {
-    if (on.ariaExpanded === 'true') on.click();
+    if (folds(on)) foldLine(on);
     else if (above(on)) go(above(on));
     else keys.onOut();
   } else if (e.key === 'Enter') {

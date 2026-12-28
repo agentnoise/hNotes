@@ -6,6 +6,7 @@ import type {
   FileNode,
   ListDirectoryResponse,
   CreateDirectoryResponse,
+  StorageCheck,
 } from '@app-types/index';
 
 /** Check server health — returns "OK" on success */
@@ -23,6 +24,11 @@ export async function getBackendVersion(): Promise<{ version: string }> {
 export async function listDirectory(path?: string): Promise<ListDirectoryResponse> {
   const qs = path ? `?path=${encodeURIComponent(path)}` : '';
   return request<ListDirectoryResponse>(`/system/list-directory${qs}`);
+}
+
+/** Whether notes in a folder outlast the container the server runs in. */
+export async function checkStorage(path: string): Promise<StorageCheck> {
+  return request<StorageCheck>(`/system/storage-check?path=${encodeURIComponent(path)}`);
 }
 
 /** Create a single-segment subdirectory inside `parent` on the backend. */

@@ -68,7 +68,7 @@ By default, hnotes binds to port `9080`. Since rootless containers cannot bind t
 
 ### Volume Mounts & Permissions
 
-To ensure data persistence, the data directory must be mounted from the host.
+The data directory must be mounted from the host, and every workspace must be inside it. Anything else in the container is deleted when it is replaced. See "Keep your notes on a mapped volume" in `documentation/install_server.md`.
 
 - **Mount Path**: `/home/hnotes/data`
 - **SELinux Labeling**: Use the `:Z` flag (as shown above) for Podman/SELinux compatibility

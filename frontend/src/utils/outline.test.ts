@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Schema } from '@tiptap/pm/model';
-import { currentHeading, headingsOf } from './outline';
+import { currentHeading, headingsIn, headingsOf, sameHeading } from './outline';
 
 const schema = new Schema({
   nodes: {
@@ -22,6 +22,31 @@ describe('headingsOf', () => {
   });
   it('is empty for a note without headings', () => {
     expect(headingsOf(schema.node('doc', null, [schema.node('paragraph')]))).toEqual([]);
+  });
+});
+
+describe('headingsIn', () => {
+  it('reads them from Markdown, without marks, frontmatter, code and empty ones', () => {
+    const note = ['---', '# not: this', '---', '## **Parts** and `code`', '```', '# in code', '~~~', '```', '### See [[Lamp|the lamp]] ##', '#tag', '#', '## [Site](https://x.y) \\*', '> ## quoted'].join('\n');
+    expect(headingsIn(note)).toEqual([
+      { text: 'Parts and code', depth: 0, pos: 0 },
+      { text: 'See the lamp', depth: 1, pos: 1 },
+      { text: 'Site *', depth: 0, pos: 2 },
+    ]);
+  });
+  it('leaves names with underscores and lone stars alone', () => {
+    expect(headingsIn('# snake_case_name\n# 2 * 3 * 4').map((h) => h.text)).toEqual(['snake_case_name', '2 * 3 * 4']);
+  });
+});
+
+describe('sameHeading', () => {
+  const list = (...names: string[]) => names.map((text, pos) => ({ text, pos, depth: 0 }));
+  it('finds the same text, also when it is there twice', () => {
+    expect(sameHeading(list('A', 'Log', 'Log'), 2, list('New', 'A', 'Log', 'B', 'Log'))).toBe(4);
+  });
+  it('is the same place when the text is gone, and -1 without headings', () => {
+    expect(sameHeading(list('A', 'B'), 1, list('X', 'Y', 'Z'))).toBe(1);
+    expect(sameHeading(list('A'), 0, [])).toBe(-1);
   });
 });
 

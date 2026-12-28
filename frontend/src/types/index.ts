@@ -24,6 +24,8 @@ export interface FileNode {
    *  that swaps the dotted bg for ruled paper and hides shape / image
    *  / frame tools. */
   is_written_note?: boolean;
+  /** True if this is a note with two headings or more. */
+  has_headings?: boolean;
   /** True if this is a .pdf document (§55). Opens in the in-app PDF viewer. */
   is_pdf?: boolean;
   /** Per-object tile+glyph metadata (§11 redesign). `null`/absent means
@@ -285,6 +287,14 @@ export interface ListDirectoryResponse {
   /** Parent directory, or null when at the filesystem root */
   parent: string | null;
   entries: DirectoryEntry[];
+}
+
+/** Response from GET /api/v1/system/storage-check */
+export interface StorageCheck {
+  /** False when files in the folder are lost with the server's container. */
+  kept: boolean;
+  data_dir: string;
+  data_dir_kept: boolean;
 }
 
 /** Request body for POST /api/v1/system/create-directory */
