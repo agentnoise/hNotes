@@ -16,12 +16,13 @@
    *   - Active tab tracking (tabs.svelte.ts store)
    *   - Auth gating (App.svelte)
    */
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
   import TabBar from '@components/TabBar.svelte';
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import AppRouter from '@components/AppRouter.svelte';
+  import KeyboardHelp from '@components/KeyboardHelp.svelte';
   import Waypoints from 'lucide-svelte/icons/waypoints';
   import Sun from 'lucide-svelte/icons/sun';
   import BookOpen from 'lucide-svelte/icons/book-open';
@@ -42,7 +43,7 @@
     getChatPanelMinWidth,
     getChatPanelMaxWidth,
   } from '@stores/chatPanelWidth.svelte';
-  import { isSidebarCollapsed, toggleSidebar } from '@stores/sidebar.svelte';
+  import { expandSidebar, isSidebarCollapsed, toggleSidebar } from '@stores/sidebar.svelte';
   import {
     initCompactLayout,
     isCompactLayout,
@@ -62,6 +63,8 @@
     TAB_JOURNAL,
   } from '@stores/tabs.svelte';
   import { openGraph } from '@stores/globalGraph.svelte';
+  import { expandPath } from '@stores/fileTree.svelte';
+  import { focusNote } from '@stores/noteOutline.svelte';
   import { getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
   import { isOverviewNotePath } from '@utils/overviewNote';
@@ -153,6 +156,40 @@
     openTab(TAB_TRASH);
   }
 
+  let sidebar: HTMLElement | null = $state(null);
+  let content: HTMLElement | null = $state(null);
+
+  /** To the open page, where the cursor was. */
+  async function focusPage(): Promise<void> {
+    closeDrawer();
+    await tick();
+    if (!focusNote()) content?.focus({ preventScroll: true });
+  }
+
+  /** From the page to its line in the file tree, and back. */
+  async function toggleTree(): Promise<void> {
+    if (document.querySelector('.modal-overlay, [role="dialog"], .cp-overlay')) return;
+    if (document.activeElement?.closest('.app-sidebar [role="tree"]')) return focusPage();
+    if (compact) openDrawer();
+    else {
+      exitFocusMode();
+      expandSidebar();
+    }
+    const folders = (activeTab && !activeTab.startsWith('__') ? activeTab : '').split('/').slice(0, -1);
+    folders.forEach((_, i) => expandPath(folders.slice(0, i + 1).join('/')));
+    await tick();
+    const line = sidebar?.querySelector<HTMLElement>('.tree-node.selected > .node-row .name-btn')
+      ?? sidebar?.querySelector<HTMLElement>('[role="tree"] .name-btn');
+    line?.focus();
+  }
+
+  /** Show or hide the sidebar. The cursor doesn't stay in a hidden one. */
+  function toggleNav(): void {
+    const inside = !!sidebar?.contains(document.activeElement);
+    toggleNavigation();
+    if (inside && (compact ? !isDrawerOpen() : isSidebarCollapsed())) void focusPage();
+  }
+
   // Register global keyboard shortcuts: Ctrl+K toggles search, Ctrl+\
   // toggles the sidebar. Cleanup happens in onMount's return.
   onMount(() =>
@@ -161,7 +198,8 @@
       openSearch,
       closeSearch,
       // ⌘\: the drawer on phone width, the persisted sidebar otherwise.
-      toggleSidebar: toggleNavigation,
+      toggleSidebar: toggleNav,
+      toggleList: () => void toggleTree(),
       toggleCommandPalette,
       toggleQuickSwitcher,
     }),
@@ -207,11 +245,12 @@
     ></button>
   {/if}
   <aside
+    bind:this={sidebar}
     class="app-sidebar"
     class:collapsed={!compact && sidebarHidden}
     class:drawer={compact}
     class:drawer-open={compact && drawerOpen}
-    inert={compact && !drawerOpen}
+    inert={compact ? !drawerOpen : sidebarHidden}
     style={compact
       ? undefined
       : `width: ${sidebarHidden ? 0 : sidebarWidth}px; min-width: ${sidebarHidden ? 0 : getSidebarMinWidth()}px; max-width: ${sidebarHidden ? 0 : getSidebarMaxWidth()}px;`}
@@ -231,7 +270,7 @@
         </button>
       </div>
       <div class="app-sidebar-top">
-        <FileTree />
+        <FileTree onLeave={() => void focusPage()} />
         <TagsPanel />
       </div>
       <div class="app-sidebar-bottom">
@@ -326,7 +365,7 @@
         <TabBar />
       </div>
     {/if}
-    <main class="app-content">
+    <main class="app-content" bind:this={content} tabindex="-1">
       <AppRouter />
     </main>
   </div>
@@ -351,6 +390,8 @@
     </aside>
   {/if}
 </div>
+
+<KeyboardHelp />
 
 {#if focused}
   <!-- Almanac §14 .focusbar — top-right "Focus" (red) · "Exit" -->

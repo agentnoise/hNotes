@@ -30,7 +30,7 @@
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
   import TagsPage from '@components/notebook/TagsPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
-  import KeyboardHelp from '@components/notebook/KeyboardHelp.svelte';
+  import KeyboardHelp from '@components/KeyboardHelp.svelte';
   import CaptureSlip from '@components/notebook/CaptureSlip.svelte';
   import { openSlip } from '@stores/capture.svelte';
   import PageFoot from '@components/notebook/PageFoot.svelte';
@@ -670,6 +670,7 @@
     type="button"
     class="tab {extra}"
     class:tab--on={on}
+    class:tab--long={label.length > 11}
     style:--tab-bg={background}
     aria-pressed={on}
     {title}
@@ -810,10 +811,10 @@
   <div class="nb-edges" aria-hidden="true"></div>
   {#if sideTabs}
   <nav class="nb-tabs" aria-label="Notebook tabs">
-      <div class="tab-slot tab-slot--low" style:--under="2">{@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !covered, showToday, 'tab--today', sunIcon)}</div>
-      <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon, 'Contents (Ctrl+\\)')}</div>
+      <div class="tab-slot">{@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !covered, showToday, 'tab--today', sunIcon)}</div>
+      <div class="tab-slot">{@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon, 'Contents (Ctrl+\\)')}</div>
       <span class="nb-gap"></span>
-    {#each folders as f, i (f.path)}
+    {#each folders as f (f.path)}
       {#snippet glyph()}<FolderGlyph folder={f.path} size={19} />{/snippet}
       {@const color = `var(--nb-tab-${folderColor(getTree(), f.path)})`}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -822,7 +823,6 @@
         data-file={f.path}
         data-kind="folder"
         style:--tab-bg={color}
-        style:--under={folders.length - i}
         use:folderDrag={f.path}
         oncontextmenu={(e) => {
           e.preventDefault();
@@ -851,8 +851,8 @@
       New folder
     </button>
       <span class="nb-fill"></span>
-      <div class="tab-slot tab-slot--low" style:--under="2">{@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain', tagsIcon)}</div>
-      <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings', settingsIcon)}</div>
+      <div class="tab-slot">{@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain', tagsIcon)}</div>
+      <div class="tab-slot">{@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings', settingsIcon)}</div>
   </nav>
   {/if}
 
@@ -954,7 +954,7 @@
   .nb-slips {
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 0 8px 0 calc(min(42%, 560px) + 8px);
+    padding: 0 8px 0 calc(min(42%, 560px) + 28px);
   }
 
   .nb-book {
@@ -1151,15 +1151,16 @@
     flex-direction: column;
     padding: 14px 0;
     min-height: 0;
-    /* No tab throws its shadow on the open page. */
-    clip-path: inset(-20px -20px -20px 0);
+    /* Only with more folders than fit at their lowest. */
+    overflow: hidden auto;
+    scrollbar-width: none;
   }
 
   /* The pages under the open one, and the shadow of the book. */
   .nb-edges {
     grid-area: 2 / 2;
     justify-self: start;
-    z-index: 41;
+    z-index: 1;
     width: var(--edges);
     margin: 3px 0;
     border-radius: 0 2px 2px 0;
@@ -1169,81 +1170,51 @@
     pointer-events: none;
   }
 
-  /* A tab is a ribbon like the bookmarks along the top, fastened further on in
-   * the book. Each lies over the start of the next. The open one is on top. */
+  /* Flat strips of the folder's color. The open one reaches further out. */
   .tab-slot {
-    --lap: 9px;
     position: relative;
-    z-index: min(40, var(--under));
-    flex: 0 1 55px;
-    min-height: 37px;
+    flex: 0 1 42px;
+    min-height: 24px;
     display: flex;
-    filter: drop-shadow(0 2px 1.5px var(--nb-tab-shadow));
   }
   .tab-slot + .tab-slot {
-    margin-top: calc(-1 * var(--lap));
-  }
-  .tab-slot--low {
-    flex-basis: 50px;
-  }
-  .tab-slot:has(.tab--on),
-  .tab-slot:global([data-drop]) {
-    z-index: 42;
+    margin-top: 2px;
   }
 
   .tab {
     container-type: size;
-    position: relative;
     flex: none;
     display: flex;
     align-items: center;
-    gap: 7px;
-    width: 134px;
-    padding: 0 13px 0 calc(var(--edges) + 9px);
+    gap: 8px;
+    width: 128px;
+    padding: 0 8px 0 calc(var(--edges) + 11px);
     border: none;
+    border-radius: 0 2px 2px 0;
     background: var(--tab-bg);
-    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%);
     color: var(--nb-on-tab);
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 500;
     text-align: left;
     cursor: pointer;
-    transition: width 0.15s ease;
-  }
-  /* The middle of what can be seen, under the tab above. */
-  .tab-slot + .tab-slot .tab {
-    padding-top: var(--lap);
-  }
-  /* The stitched lines. */
-  .tab::after {
-    content: '';
-    position: absolute;
-    inset: 4px 0;
-    border: solid var(--tab-stitch, var(--nb-stitch));
-    border-width: 1px 0;
-    pointer-events: none;
   }
 
-  .tab:hover:not(:disabled) {
-    width: 139px;
+  .tab-slot:hover > .tab:not(:disabled),
+  .tab-slot:hover > .tab-more {
+    filter: brightness(0.92);
   }
 
-  /* Its top edge stays where it was, so it doesn't cover the tab above. */
-  .tab--on,
-  .tab--on:hover:not(:disabled) {
-    width: 144px;
+  .tab--long {
+    font-size: 14.5px;
   }
-  .tab-slot + .tab-slot .tab--on {
-    --top: calc(var(--lap) - 3px);
-    padding-top: var(--top);
-    clip-path: polygon(0 var(--top), 100% var(--top), calc(100% - 8px) calc(50% + var(--top) / 2), 100% 100%, 0 100%);
-  }
-  .tab-slot + .tab-slot .tab--on::after {
-    top: calc(var(--lap) + 1px);
+
+  .tab--on {
+    width: 138px;
+    font-weight: 800;
   }
 
   .tab:focus-visible {
-    outline-offset: -5px;
+    outline-offset: -4px;
   }
 
   .tab :global(svg) {
@@ -1251,14 +1222,16 @@
   }
 
   .tab--today {
-    --tab-stitch: var(--nb-stitch-dark);
     color: var(--nb-on-today);
-    font-weight: 800;
   }
 
   .tab--plain {
-    --tab-stitch: var(--nb-stitch-plain);
     color: var(--color-text-primary);
+  }
+
+  .tab--today:not(.tab--on),
+  .tab--plain:not(.tab--on) {
+    font-weight: 700;
   }
 
   .tab:disabled {
@@ -1269,9 +1242,9 @@
   /* A folder's menu, over the end of its tab. */
   .tab-more {
     position: absolute;
-    top: calc(var(--lap) + 2px);
-    bottom: 6px;
-    left: 102px;
+    top: 3px;
+    bottom: 3px;
+    left: 101px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1303,13 +1276,14 @@
 
   /* After the folder tabs: one more. */
   .tab-new {
-    flex: 0 0 auto;
+    flex: 0 1 40px;
+    min-height: 26px;
     display: flex;
     align-items: center;
-    width: 126px;
-    margin-top: 7px;
-    height: 42px;
-    padding: 0 13px 0 calc(var(--edges) + 9px);
+    width: 128px;
+    box-sizing: border-box;
+    margin-top: 8px;
+    padding: 0 8px 0 calc(var(--edges) + 11px);
     border: 1.5px dashed var(--nb-dash-cover);
     border-left: none;
     background: none;
@@ -1334,7 +1308,7 @@
   }
 
   /* Many folders: the tabs get lower, with room for one line. */
-  @container (max-height: 48px) {
+  @container (max-height: 37px) {
     .tab__label {
       display: block;
       text-overflow: ellipsis;
@@ -1533,11 +1507,5 @@
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .tab {
-      transition: none;
-    }
   }
 </style>

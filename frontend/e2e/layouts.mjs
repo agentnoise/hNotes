@@ -1063,10 +1063,13 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(page, 'Copper.md');
     await page.waitForSelector('.slip--on:has-text("Copper")');
     await page.waitForSelector('.folder-page__name:text-is("Learning")');
+    const places = () => page.locator('.slip').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().x)).join());
     const before = await slips();
+    const placed = await places();
     await page.click('.slip:has-text("Desk lamp")');
     await page.waitForSelector('.slip--on:has-text("Desk lamp")');
     if ((await slips()).join() !== before.join()) throw new Error(`${before.join()} became ${(await slips()).join()}`);
+    if ((await places()) !== placed) throw new Error(`moved from ${placed} to ${await places()}`);
     await page.click('.tab--today');
     await page.waitForSelector('.today__recent');
     await gone(page, '.slip--on');
@@ -1987,6 +1990,165 @@ async function openAppearance(page) {
 }
 
 /** Clicks through Settings: to Notebook, dark, a reload, and back again. */
+/** The keyboard in Classic: the file tree, and the page with all shortcuts. */
+async function checkClassicKeys(browser, origin, cookie, storage) {
+  const problems = [];
+  const [name, value] = cookie.split('=');
+  const open = async (viewport, url) => {
+    const context = await browser.newContext({ viewport });
+    await context.addCookies([{ name, value, url: origin }]);
+    await context.addInitScript((s) => Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)), storage);
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', (e) => problems.push(`classic keys: script error: ${e.message}`));
+    await page.goto(origin + url, { waitUntil: 'networkidle' });
+    return page;
+  };
+  const step = async (what, run) => {
+    try {
+      await run();
+    } catch (e) {
+      problems.push(`classic keys: ${what}: ${e.message.split('\n')[0]}`);
+    }
+  };
+  const page = await open({ width: 1280, height: 860 }, '/notes/Learning/Copper.md');
+  const press = async (...keys) => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  const onLine = (text, p = page) => p.waitForFunction((t) => document.activeElement?.matches('.name-btn') && document.activeElement.textContent.trim() === t, text);
+  const gone = (p, sel) => p.waitForFunction((q) => !document.querySelector(q), sel);
+  /** Still so after what loads late has had its turn. */
+  const stays = async (check) => {
+    await check();
+    await page.waitForTimeout(400);
+    await check();
+  };
+  const at = (path) => page.waitForFunction((p) => decodeURIComponent(location.pathname).endsWith(p), path);
+
+  await step('Ctrl+` goes from the note to its line and back to the same place', async () => {
+    await page.waitForSelector('.ProseMirror-focused');
+    await press('Control+End');
+    await page.keyboard.type(' First');
+    await press('Control+`');
+    await onLine('Copper');
+    await press('Control+`');
+    await page.waitForSelector('.ProseMirror-focused');
+    await page.keyboard.type(' second');
+    await page.waitForSelector('.ProseMirror :text(" First second")');
+    await press('Control+`', 'Escape');
+    await page.waitForSelector('.ProseMirror-focused');
+  });
+  await step('Letters and arrows go through the tree, Space looks at a note, Enter goes into it', async () => {
+    await press('Control+`', 'g');
+    await onLine('Garden log');
+    await at('/Copper.md');
+    await press('Space');
+    await at('/Garden log.md');
+    await stays(() => onLine('Garden log'));
+    await press('Enter');
+    await page.waitForSelector('.ProseMirror-focused');
+    await page.waitForTimeout(1000); // or it is the second letter of a name with g
+    await press('Control+`', 'c', 'Enter');
+    await at('/Copper.md');
+    await page.waitForSelector('.ProseMirror-focused');
+  });
+  await step('Enter on a folder unfolds it and stays in the tree, Space folds it', async () => {
+    await page.waitForTimeout(1000);
+    await press('Control+`', 'p');
+    await onLine('Projects');
+    await press('Enter');
+    await page.waitForFunction(() => document.activeElement.closest('[role="treeitem"]')?.ariaExpanded === 'true');
+    await at('/.Projects.md');
+    await stays(() => onLine('Projects'));
+    await press('Space');
+    await page.waitForFunction(() => document.activeElement.closest('[role="treeitem"]')?.ariaExpanded === 'false');
+    await press('ArrowUp', 'ArrowUp');
+  });
+  await step('Delete is for the line the keyboard is on, and goes on to the next', async () => {
+    const root = `?root=${encodeURIComponent((await (await page.request.get(`${origin}/api/v1/workspaces`)).json())[0].root_path)}`;
+    for (const note of ['Learning/Aside.md', 'Learning/Asides.md']) await page.request.post(`${origin}/api/v1/notes${root}`, { data: { path: note, content: 'x\n' } });
+    await page.goto(`${origin}/notes/Learning/Copper.md`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.ProseMirror-focused');
+    await press('Control+`', 'a', 's', 'i');
+    await onLine('Aside');
+    await press('Delete');
+    await page.waitForFunction(() => document.querySelector('.modal-dialog')?.textContent.includes('"Aside" will be moved'));
+    await page.waitForFunction(() => document.activeElement?.closest('.modal-dialog'));
+    await press('Escape');
+    await onLine('Aside');
+    await press('Delete');
+    await page.click('.modal-dialog .btn-danger');
+    await stays(() => onLine('Asides'));
+    await at('/Copper.md');
+    // The open one: another note takes its place, and the cursor stays.
+    await press('Space');
+    await at('/Asides.md');
+    await press('Delete');
+    await page.click('.modal-dialog .btn-danger');
+    await stays(() => onLine('Copper'));
+    await page.waitForFunction(() => !document.querySelector('.name-btn')?.textContent.includes('Asides'));
+  });
+  await step('A hidden sidebar comes back with Ctrl+`, and Ctrl+\\ in it returns to the note', async () => {
+    await page.goto(`${origin}/notes/Learning/Copper.md`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.ProseMirror-focused');
+    await press('Control+\\');
+    await page.waitForSelector('.app-sidebar[inert]');
+    await press('Control+`');
+    await onLine('Copper');
+    await press('Control+\\');
+    await page.waitForSelector('.app-sidebar[inert]');
+    await page.waitForSelector('.ProseMirror-focused');
+    await press('Control+\\', 'Control+/');
+    await page.keyboard.type('focus mode');
+    await press('Enter');
+    await page.waitForSelector('.focusbar');
+    await press('Control+`');
+    await onLine('Copper');
+    await gone(page, '.focusbar');
+    await press('Escape');
+  });
+  await step('Tables and PDFs are left and entered too', async () => {
+    for (const [url, line] of [['/databases/parts', 'parts'], ['/pdfs/Learning/Reading/Buck converters.pdf', 'Buck converters']]) {
+      await page.goto(origin + url, { waitUntil: 'networkidle' });
+      await press('Control+`');
+      await onLine(line);
+      await press('Enter');
+      await page.waitForFunction(() => document.activeElement?.closest('.app-content'));
+    }
+  });
+  await step('The keys are on one page', async () => {
+    await press('Control+/');
+    await page.keyboard.type('keyboard');
+    await press('Enter');
+    await page.waitForSelector('.keys-help h4:text-is("In the file tree")');
+    await page.waitForTimeout(400); // faded in
+    if (shots) await page.screenshot({ path: path.join(shots, 'classic-keys-help.png') });
+    // Only the window: the page behind it has old colors of its own.
+    const bad = await inaccessible(page, '.keys-help');
+    if (bad.length) throw new Error(JSON.stringify(bad));
+    await press('Escape');
+    await gone(page, '.keys-help');
+  });
+  await step('In a narrow window the drawer opens at the line, and closes on the way back', async () => {
+    const phone = await open({ width: 390, height: 844 }, '/notes/Learning/Copper.md');
+    await phone.waitForSelector('.ProseMirror-focused');
+    await phone.keyboard.press('Control+`');
+    await onLine('Copper', phone);
+    await phone.keyboard.press('Control+`');
+    await phone.waitForSelector('.ProseMirror-focused');
+    await gone(phone, '.drawer-open');
+    await phone.keyboard.press('Control+`');
+    await onLine('Copper', phone);
+    await phone.keyboard.press('Escape');
+    await phone.waitForSelector('.ProseMirror-focused');
+    await gone(phone, '.drawer-open');
+    await phone.context().close();
+  });
+  if (shots && problems.length) await page.screenshot({ path: path.join(shots, 'classic-keys-problem.png') });
+  await page.context().close();
+  return problems;
+}
+
 async function checkSwitching(browser, origin, cookie) {
   const problems = [];
   const [name, value] = cookie.split('=');
@@ -2175,10 +2337,10 @@ const part = process.env.HNOTES_TEST_PART;
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 /** What a keyboard or screen reader user would trip over, by WCAG 2.2 AA. */
-async function inaccessible(page) {
+async function inaccessible(page, within = 'html') {
   await page.evaluate(AXE);
-  const { violations } = await page.evaluate(() =>
-    window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'], resultTypes: ['violations'] }));
+  const { violations } = await page.evaluate((sel) =>
+    window.axe.run(sel, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'], resultTypes: ['violations'] }), within);
   return violations.flatMap(({ id, nodes }) =>
     nodes.map((n) => `${id}: ${n.target.join(' ')}${id === 'color-contrast' ? ` (${n.any[0]?.data?.contrastRatio}, needs ${n.any[0]?.data?.expectedContrastRatio})` : ''}`));
 }
@@ -2254,6 +2416,7 @@ async function checkLook(browser, look) {
       await context.close();
     }
     if (part !== 'screens' && look.name === 'notebook-light') problems.push(...(await checkBook(browser, origin, cookie, look.storage)));
+    if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkClassicKeys(browser, origin, cookie, look.storage)));
     if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkSwitching(browser, origin, cookie)));
   } finally {
     web?.closeAllConnections();

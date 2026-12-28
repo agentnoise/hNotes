@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
-   * PageSlips — the pages used last, as ribbon bookmarks sticking out of the
-   * open book, in their folder's color. They hang behind the pages; the one of
-   * the open page lies over the edge of it. On a one-page window they scroll
-   * sideways.
+   * PageSlips — the pages used last, as thin ribbons in their folder's color
+   * sticking out of the open book, with the names beside them on the cover.
+   * The ribbon of the open page lies over the top of it. On a one-page window
+   * they scroll sideways.
    */
   import { getSlips } from '@stores/slips.svelte';
   import { getTree, pathExists } from '@stores/fileTree.svelte';
@@ -33,16 +33,19 @@
 
 <nav class="slips" aria-label="Last used pages" bind:this={row}>
   {#each pages as path (path)}
+    {@const name = pageName(path)}
     <button
       type="button"
       class="slip"
       class:slip--on={path === active}
+      class:slip--short={name.length <= 12}
       aria-current={path === active ? 'page' : undefined}
       title={path}
       style:--ribbon="var(--nb-tab-{folderColor(getTree(), folderOfTab(path))})"
       onclick={() => onOpen(path)}
     >
-      <span class="slip__name">{pageName(path)}</span>
+      <span class="slip__ribbon" aria-hidden="true"></span>
+      <span class="slip__name" data-name={name}>{name}</span>
     </button>
   {/each}
 </nav>
@@ -50,14 +53,14 @@
 <style>
   .slips {
     /* How far the open page's ribbon lies over the page. */
-    --over: 12px;
+    --over: 15px;
     position: relative;
     z-index: 1;
     display: flex;
-    align-items: flex-end;
-    gap: 10px;
+    align-items: flex-start;
+    gap: 22px;
     min-width: 0;
-    height: 64px;
+    height: calc(40px + var(--over));
     margin-bottom: calc(-1 * var(--over));
     pointer-events: none;
   }
@@ -66,107 +69,84 @@
     position: relative;
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 190px;
+    max-width: 200px;
     height: 40px;
-    margin-bottom: var(--over);
-    padding: 9px 14px 2px;
+    display: flex;
+    align-items: flex-end;
+    padding: 0 0 6px 20px;
     border: none;
     background: none;
-    color: var(--nb-on-tab);
-    font-size: 15px;
-    font-weight: 500;
+    color: var(--nb-on-cover-soft);
+    font-size: 16px;
+    line-height: 1.3;
+    text-align: left;
     cursor: pointer;
     pointer-events: auto;
-    transition: height 0.15s ease;
   }
 
-  /* Bookmarks are never pushed in equally far. */
-  .slip:nth-child(even) {
-    height: 45px;
-  }
-  .slip:nth-child(3n) {
-    height: 42px;
+  /* Long names make room, short ones stay whole. */
+  .slip--short {
+    flex-shrink: 0;
   }
 
   .slip:hover {
-    height: 48px;
+    color: var(--nb-on-cover);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
-  /* The ribbon: a notched end, a stitched line along both sides, and the
-     shade of the page it goes behind. */
-  .slip::before,
-  .slip::after {
-    content: '';
+  .slip__ribbon {
     position: absolute;
-    inset: 0;
-    z-index: -1;
-    clip-path: polygon(0 0, 50% 8px, 100% 0, 100% 100%, 0 100%);
-  }
-  .slip::before {
+    left: 0;
+    bottom: 0;
+    width: 11px;
+    height: 28px;
     background: var(--ribbon);
-    box-shadow: inset 0 -4px 4px -2px var(--nb-seam);
-  }
-  .slip::after {
-    inset: 0 4px;
-    border: solid var(--nb-stitch);
-    border-width: 0 1px;
-    clip-path: none;
-    top: 5px;
+    box-shadow: inset 0 0 0 1px var(--nb-ribbon-edge);
+    pointer-events: none;
   }
 
   .slip--on,
-  .slip--on:nth-child(n),
   .slip--on:hover {
-    flex-shrink: 0;
-    height: 64px;
-    margin-bottom: 0;
-    padding-bottom: calc(var(--over) + 4px);
+    color: var(--nb-on-cover);
     font-weight: 800;
-    filter: drop-shadow(0 2px 2px var(--nb-seam));
-  }
-  .slip--on::before {
-    box-shadow: none;
+    text-decoration: none;
   }
 
-  .slip:focus-visible {
-    outline-offset: -3px;
+  .slip--on .slip__ribbon {
+    bottom: calc(-1 * var(--over));
+    height: calc(38px + var(--over));
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 6px), 0 100%);
   }
 
   .slip__name {
     display: block;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* As wide as in bold, so the others stay where they are. */
+  .slip__name::after {
+    content: attr(data-name) / '';
+    display: block;
+    height: 0;
+    overflow: hidden;
+    font-weight: 800;
+    visibility: hidden;
+  }
 
   /* One page at a time: tall enough for a finger. */
   :global(.nb--one) .slips {
-    height: 62px;
-    gap: 8px;
-    padding: 0 8px;
+    height: calc(44px + var(--over));
+    gap: 20px;
+    padding: 0 20px;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
   :global(.nb--one) .slip {
     flex-shrink: 0;
-  }
-
-  :global(.nb--one) .slip:not(.slip--on) {
     height: 44px;
-  }
-
-  :global(.nb--one) .slip:not(.slip--on):nth-child(even) {
-    height: 47px;
-  }
-
-  :global(.nb--one) .slip--on {
-    height: 62px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .slip {
-      transition: none;
-    }
   }
 </style>

@@ -1,14 +1,43 @@
 <script lang="ts">
-  /** KeyboardHelp — every key of the Notebook layout on one page. Opened from
+  /** KeyboardHelp — every key of the layout in use on one page. Opened from
    *  the command list. */
   import Modal from '@components/Modal.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
   import { areKeysShown, showKeys } from '@stores/notebook.svelte';
 
   const mac = /(Mac|iPhone|iPad)/i.test(navigator.platform);
   const mod = mac ? '⌘' : 'Ctrl';
   const alt = mac ? 'Option' : 'Alt';
 
-  const GROUPS: { name: string; keys: [keys: string[], what: string][] }[] = [
+  type Group = { name: string; keys: [keys: string[], what: string][] };
+
+  const CLASSIC: Group[] = [
+    {
+      name: 'Anywhere',
+      keys: [
+        [['Ctrl', '`'], 'To the file tree, and back'],
+        [[mod, '\\'], 'Show or hide the sidebar'],
+        [[mod, 'O'], 'Go to a note by name'],
+        [[mod, 'K'], 'Search in notes'],
+        [[mod, '/'], 'All commands'],
+      ],
+    },
+    {
+      name: 'In the file tree',
+      keys: [
+        [['↑', '↓'], 'Line by line'],
+        [['Home', 'End'], 'First and last line'],
+        [['→', '←'], 'Unfold and fold, or go up a folder'],
+        [['A–Z'], 'To the next name with that letter'],
+        [['Enter'], 'Open it'],
+        [['Space'], 'Open it and stay in the tree'],
+        [['Delete'], 'Move it to the trash'],
+        [['Esc'], 'Back to the note'],
+      ],
+    },
+  ];
+
+  const NOTEBOOK: Group[] = [
     {
       name: 'Anywhere',
       keys: [
@@ -33,6 +62,9 @@
         [['Delete'], 'Move it to the trash'],
       ],
     },
+  ];
+
+  const WRITING: Group[] = [
     {
       name: 'While you write',
       keys: [
@@ -52,12 +84,14 @@
       ],
     },
   ];
+
+  const groups = $derived([...(isNotebookLayout() ? NOTEBOOK : CLASSIC), ...WRITING]);
 </script>
 
 <Modal isOpen={areKeysShown()} onClose={() => showKeys(false)} titleId="keys-title" dialogClass="keys-help">
   <h3 id="keys-title" class="modal-title">Keyboard shortcuts</h3>
   <div class="groups">
-    {#each GROUPS as group (group.name)}
+    {#each groups as group (group.name)}
       <section>
         <h4>{group.name}</h4>
         <dl>

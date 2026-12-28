@@ -739,6 +739,7 @@
 
   <div
     class="tree-node"
+    data-path={node.path}
     class:folder={isFolder}
     class:selected
     class:multi-selected={multiSelected}

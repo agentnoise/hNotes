@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, setContext } from 'svelte';
+  import { onMount, setContext, tick } from 'svelte';
   import type { FileNode } from '@app-types/index';
   import {
     getTree,
@@ -38,6 +38,10 @@
   import { isExternalFileDrag, readFilesFromDataTransfer } from '@utils/filePicker';
   import { exportZip, importFiles, importFolder, importInto, importZip } from '@utils/transferFiles';
   import { restoreItem } from '@stores/trash.svelte';
+  import { stayInList } from '@stores/notebook.svelte';
+  import { getActiveTab, getOpenTabs, tabKind } from '@stores/tabs.svelte';
+  import { createNameJump, isLetter } from '@utils/listKeys';
+  import { pageName } from '@utils/notebookPages';
   import { getIsImporting } from '@stores/import.svelte';
   import Package from 'lucide-svelte/icons/package';
   import Plus from 'lucide-svelte/icons/plus';
@@ -58,8 +62,10 @@
     /** Opens what is clicked, in place of the tree's own way: the Notebook
      *  layout turns to the folder's page. */
     onOpen?: (node: FileNode) => void;
+    /** Puts the cursor in the open page, after Enter on a file or Escape. */
+    onLeave?: () => void;
   }
-  let { showSearch = true, onOpen }: Props = $props();
+  let { showSearch = true, onOpen, onLeave }: Props = $props();
   setContext('file-tree-open', () => onOpen);
 
   /** Whether to show the ⌘ glyph (macOS) vs "Ctrl" (everywhere else)
@@ -153,7 +159,25 @@
     refreshTree();
   });
 
-  /** Arrow keys go through the names, and unfold and fold folders. */
+  const jump = createNameJump();
+
+  /** Opens the file of a line, with the cursor in it or still in the tree. A
+   *  folder unfolds and opens its overview, and the cursor stays. */
+  function openLine(line: HTMLElement, stay: boolean): void {
+    const row = line.closest<HTMLElement>('[role="treeitem"]');
+    const path = row?.dataset.path;
+    if (!path) return;
+    const folder = row.ariaExpanded !== null;
+    const opens = folder ? `${path}/.${path.split('/').pop()}.md` : path;
+    const another = opens !== getActiveTab();
+    if ((folder || stay) && another && tabKind(opens) === 'note') stayInList(opens);
+    line.click();
+    // The editor of another note takes the cursor by itself.
+    if (!folder && !stay && !(another && tabKind(path) === 'note')) onLeave?.();
+  }
+
+  /** Arrow keys and letters go through the names, and the arrows unfold and
+   *  fold folders. */
   function handleTreeKeydown(e: KeyboardEvent): void {
     const target = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !target.matches('.name-btn')) return;
@@ -173,7 +197,15 @@
     } else if (e.key === 'ArrowLeft') {
       if (expanded === 'true') arrow?.click();
       else item?.parentElement?.closest('[role="treeitem"]')?.querySelector<HTMLElement>('.name-btn')?.focus();
-    } else return;
+    } else if (isLetter(e)) {
+      names[jump(e.key, names.map((n) => n.textContent ?? ''), at)]?.focus();
+    } else if (onOpen) return; // the book opens things its own way
+    else if (e.key === 'Enter') openLine(target, false);
+    else if (e.key === ' ') {
+      if (arrow) arrow.click();
+      else openLine(target, true);
+    } else if (e.key === 'Escape' && onLeave && getMultiSelectionCount() === 0) onLeave();
+    else return;
     e.preventDefault();
   }
 
@@ -201,10 +233,12 @@
           e.preventDefault();
           handleDeleteKeyMulti();
         } else {
-          const selectedPath = getSelectedPath();
-          if (selectedPath) {
+          // The line the keyboard is on, or else the open note.
+          const line = activeEl?.closest<HTMLElement>('.file-tree .name-btn');
+          const path = line?.closest<HTMLElement>('[role="treeitem"]')?.dataset.path ?? getSelectedPath();
+          if (path) {
             e.preventDefault();
-            handleDeleteKeySingle(selectedPath);
+            handleDeleteKeySingle(path, line ?? null);
           }
         }
       }
@@ -214,11 +248,21 @@
   });
 
   let deleteKeyTargetPath = $state<string | null>(null);
+  let deleteKeyName = $state('');
+  /** The line to go to when the one the keyboard is on is deleted. */
+  let lineAfter: string | null = null;
   let confirmDeleteKeyOpen = $state(false);
   let confirmDeleteKeyMultiOpen = $state(false);
 
-  function handleDeleteKeySingle(path: string): void {
+  function handleDeleteKeySingle(path: string, line: HTMLElement | null): void {
     deleteKeyTargetPath = path;
+    deleteKeyName = line?.textContent?.trim() || pageName(path);
+    lineAfter = null;
+    if (line) {
+      const paths = [...line.closest('[role="tree"]')!.querySelectorAll<HTMLElement>('[role="treeitem"]')].map((r) => r.dataset.path!);
+      const at = paths.indexOf(path);
+      lineAfter = paths.slice(at).find((p) => !isUnder(p, path)) ?? paths[at - 1] ?? null;
+    }
     confirmDeleteKeyOpen = true;
   }
 
@@ -226,13 +270,33 @@
     confirmDeleteKeyMultiOpen = true;
   }
 
+  const isUnder = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`);
+
+  /** The tab that is shown once `path` is deleted, when that changes. */
+  function tabWithout(path: string): string | null {
+    const active = getActiveTab();
+    if (!active || !isUnder(active, path)) return null;
+    const tabs = getOpenTabs();
+    const stays = (t: string): boolean => !isUnder(t, path);
+    return tabs.slice(tabs.indexOf(active)).find(stays) ?? tabs.findLast(stays) ?? null;
+  }
+
   async function handleConfirmDeleteKey(): Promise<void> {
     confirmDeleteKeyOpen = false;
     if (!deleteKeyTargetPath) return;
     const path = deleteKeyTargetPath;
+    const next = lineAfter;
     deleteKeyTargetPath = null;
+    // The note that shows then must not take the cursor out of the tree.
+    const shown = next ? tabWithout(path) : null;
+    if (shown && tabKind(shown) === 'note') stayInList(shown);
     try {
       const trashId = await deleteNode(path);
+      if (!trashId && shown) stayInList(null);
+      if (trashId && next) {
+        await tick();
+        document.querySelector<HTMLElement>(`.file-tree [data-path="${CSS.escape(next)}"] .name-btn`)?.focus();
+      }
       if (trashId) {
         showToast('Item deleted.', async () => {
           await restoreItem(trashId);
@@ -502,7 +566,7 @@
 <ConfirmModal
   isOpen={confirmDeleteKeyOpen}
   title="Delete Item?"
-  message="The selected item will be moved to trash."
+  message={`"${deleteKeyName}" will be moved to trash.`}
   onConfirm={handleConfirmDeleteKey}
   onCancel={handleCancelDeleteKey}
   confirmLabel="Delete"

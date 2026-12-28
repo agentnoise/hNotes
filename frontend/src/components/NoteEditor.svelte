@@ -15,7 +15,7 @@
   import WritingTools from '@components/notebook/WritingTools.svelte';
   import { isNotebookLayout } from '@stores/layout.svelte';
   import { getBannerAction, setBannerAction, staysInList } from '@stores/notebook.svelte';
-  import { trackOutline } from '@stores/noteOutline.svelte';
+  import { trackFocus, trackOutline } from '@stores/noteOutline.svelte';
   import MarginAsk from '@components/notebook/MarginAsk.svelte';
   import { getIsConfigured as isAiConfigured } from '@stores/aiConfig.svelte';
   import { layOutMargin, type Margin } from '@utils/marginLayout';
@@ -468,12 +468,14 @@
               scrollListener();
             }
             scrollEl.addEventListener('scroll', handleScroll, { passive: true });
+            const stopFocus = trackFocus(newEditor);
             const stopOutline = isNotebookLayout() ? trackOutline(path, newEditor, scrollEl) : null;
             const measure = scrollEl.querySelector<HTMLElement>('.note-editor__measure');
             const laidOut = isNotebookLayout() && measure ? layOutMargin(newEditor, scrollEl, measure) : null;
             margin = laidOut;
             scrollListener = () => {
               scrollEl.removeEventListener('scroll', handleScroll);
+              stopFocus();
               stopOutline?.();
               laidOut?.stop();
               if (margin === laidOut) margin = null;

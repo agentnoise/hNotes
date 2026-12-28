@@ -1,7 +1,8 @@
 /**
  * Note outline store — the headings of the note in the editor, and which one
  * is being read. The editor fills it (`trackOutline`); the Notebook layout
- * lists it on the left page, or beside a note that uses both pages.
+ * lists it on the left page, or beside a note that uses both pages. Also the
+ * way back into the note for the keyboard (`trackFocus`), in both layouts.
  */
 import type { Editor } from '@tiptap/core';
 import { currentHeading, headingsOf, type Heading } from '@utils/outline';
@@ -86,10 +87,6 @@ export function trackOutline(note: string, editor: Editor, page: HTMLElement): (
 
   path = note;
   jump = go;
-  const take = (): void => {
-    if (!editor.isDestroyed) editor.view.focus();
-  };
-  focus = take;
   read();
   editor.on('update', read);
   page.addEventListener('scroll', later, { passive: true });
@@ -97,7 +94,23 @@ export function trackOutline(note: string, editor: Editor, page: HTMLElement): (
     cancelAnimationFrame(frame);
     editor.off('update', read);
     page.removeEventListener('scroll', later);
-    if (jump === go) resetStore();
+    if (jump !== go) return;
+    path = null;
+    headings = [];
+    current = -1;
+    jump = null;
+  };
+}
+
+/** Let `focusNote` find this editor, in both layouts. Returns a cleanup
+ *  function, which only clears what this editor put here. */
+export function trackFocus(editor: Editor): () => void {
+  const take = (): void => {
+    if (!editor.isDestroyed) editor.view.focus();
+  };
+  focus = take;
+  return () => {
+    if (focus === take) focus = null;
   };
 }
 

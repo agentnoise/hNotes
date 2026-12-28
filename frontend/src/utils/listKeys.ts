@@ -1,5 +1,6 @@
-/** The keyboard in the lists of the Notebook layout: the folder's page
- *  (`onFolderKeydown`) and jumping to a name by its first letters. */
+/** The keyboard in lists: the folder's page of the Notebook layout
+ *  (`onFolderKeydown`), and jumping to a name by its first letters, which the
+ *  file tree has too. */
 
 /** Typing on within this time makes the name longer; later starts anew. */
 const PAUSE = 1000;
