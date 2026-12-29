@@ -3,8 +3,8 @@
    * EditorSection — Settings section for global editor preferences.
    *
    * Holds global `editorPrefs` toggles:
-   *  - "Freeze masthead" — pins the masthead while the body scrolls (also
-   *    mirrored by the pin button in the masthead byline).
+   *  - "Keep the title in view" — pins the masthead while the body scrolls
+   *    (also on the pin button at the top of a note).
    *  - "Drop cap" — large accent leader letter on a note's first paragraph.
    *  - "Picture on new notes" — a random picture at the top of each new note.
    *  - "Auto attributes" (§58) — seed new markdown notes with folder/name-scoped
@@ -29,13 +29,13 @@
   const autoAttrsOn = $derived(isAutoAttributesEnabled());
 
   const FREEZE_OPTIONS: { value: boolean; label: string; hint: string }[] = [
-    { value: false, label: 'Off', hint: 'Masthead scrolls with the note' },
-    { value: true, label: 'On', hint: 'Masthead stays pinned while scrolling' },
+    { value: false, label: 'Off', hint: 'The title scrolls away with the note' },
+    { value: true, label: 'On', hint: 'The title stays at the top while you scroll' },
   ];
 
   const DROP_CAP_OPTIONS: { value: boolean; label: string; hint: string }[] = [
-    { value: false, label: 'Off', hint: 'Plain first paragraph' },
-    { value: true, label: 'On', hint: 'Accent leader letter on the first paragraph' },
+    { value: false, label: 'Off', hint: 'The first paragraph starts like the others' },
+    { value: true, label: 'On', hint: 'A large first letter on the first paragraph' },
   ];
 
   const PICTURE_OPTIONS: { value: NewNotePicture; label: string; hint: string }[] = [
@@ -46,8 +46,8 @@
   ];
 
   const AUTO_ATTRS_OPTIONS: { value: boolean; label: string; hint: string }[] = [
-    { value: false, label: 'Off', hint: 'New notes start blank' },
-    { value: true, label: 'On', hint: 'Seed new markdown notes via rules below' },
+    { value: false, label: 'Off', hint: 'New notes start without tags or attributes' },
+    { value: true, label: 'On', hint: 'New notes get the tags and attributes set below' },
   ];
 </script>
 
@@ -55,7 +55,7 @@
   <h3 class="section-heading">Editor</h3>
 
   <div class="pref-row">
-    <span class="pref-label" id="masthead-freeze-label">Freeze masthead</span>
+    <span class="pref-label" id="masthead-freeze-label">Keep the title in view</span>
     <div class="seg" role="group" aria-labelledby="masthead-freeze-label">
       {#each FREEZE_OPTIONS as opt (opt.value)}
         <button
@@ -131,8 +131,7 @@
   {/if}
 
   <p class="pref-helper">
-    Applies to the note editor. You can also freeze the masthead with the
-    button at the top of a note.
+    You can also keep the title in view with the button at the top of a note.
   </p>
 </div>
 

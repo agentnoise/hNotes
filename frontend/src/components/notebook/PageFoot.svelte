@@ -73,7 +73,7 @@
     {#if place && place.total > 0}
       <nav class="foot__turn" class:foot__turn--wide={!note} aria-label="Notes in this folder">
         {@render turn('Previous note', 'Previous', place.previous)}
-        <span class="foot__count">{place.number ? `${place.number} of ${place.total}` : place.total === 1 ? '1 page' : `${place.total} pages`}</span>
+        {#if place.number}<span class="foot__count">{place.number} of {place.total}</span>{/if}
         {@render turn('Next note', 'Next', place.next)}
       </nav>
     {/if}

@@ -152,7 +152,7 @@
       onkeydown={onKeydown}
     />
     {#if shown}
-      <ul class="find__list" id="nb-find-list" role="listbox" aria-label={text ? 'Matches' : 'Pages used last'}>
+      <ul class="find__list" id="nb-find-list" role="listbox" aria-label={text ? 'Matches' : 'Used last'}>
         {#if !text}<li class="find__heading" role="presentation">Used last</li>{/if}
         {#each rows as row, i (row.key)}
           <!-- mousedown, not click: the field keeps the focus until the row has run -->

@@ -51,6 +51,14 @@ pub async fn storage_check(
     Ok(Json(resp))
 }
 
+/// Whether the server runs in a container and its data folder is on a mapped
+/// volume, so new workspaces belong in there.
+pub(super) fn is_only_kept_place(data_dir: &Path) -> bool {
+    in_container()
+        && std::fs::read_to_string("/proc/self/mountinfo")
+            .is_ok_and(|m| is_kept(&m, &real_path(data_dir)))
+}
+
 /// Podman, Docker and Kubernetes. Not LXC: those containers are updated in
 /// place, like a computer.
 fn in_container() -> bool {

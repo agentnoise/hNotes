@@ -539,10 +539,10 @@
   --color-text-primary: #374151;
   --color-text-heading: #111827;
   --color-text-secondary: #6b7280;
-  --color-text-tertiary: #9ca3af;
+  --color-text-tertiary: #6a7383;
   --color-text-inverse: #ffffff;
   --color-text-menu: #333333;
-  --color-text-placeholder: #adb5bd;
+  --color-text-placeholder: #687481;
   --color-text-link: #2563eb;
   --color-text-wikilink: #7c3aed;
   --color-text-backlink: #4f46e5;
@@ -704,7 +704,7 @@
   --color-db-add-btn-bg: #eff6ff;
   --color-db-add-btn-text: #3b82f6;
   --color-db-add-btn-hover: #dbeafe;
-  --color-db-empty-text: #9ca3af;
+  --color-db-empty-text: #6a7383;
   --color-db-kanban-column-bg: #f9fafb;
   --color-db-kanban-column-border: #e5e7eb;
   --color-db-kanban-card-bg: #ffffff;
@@ -776,7 +776,7 @@
  *   color = signal (gold for active/links only).
  *   Core ramp:  Ink #0E0F11 · Sidebar #131417 · Canvas #16181B · Raised #1E2024 · Tertiary #22252A · Border #26282C · Border strong #34373C
  *   Gold:       900 #6B5519 · 700 #8B7028 · 500 #C9A24B (brand) · 300 #E7CE92 · 100 #F5E6BB
- *   Text:       Heading #F4F2EE · Primary #C9C7C1 · Secondary #8B8983 · Tertiary #5E5C57
+ *   Text:       Heading #F4F2EE · Primary #C9C7C1 · Secondary #8B8983 · Tertiary #8A8780
  *   Functional: success #9CB38C · warning #C9A24B · danger #C24536 · info #6B8AAB
  */
 [data-theme="dark"] {
@@ -799,11 +799,11 @@
   --color-text-primary: #C9C7C1;             /* --tx-p */
   --color-text-heading: #F4F2EE;             /* --tx-h */
   --color-text-secondary: #8B8983;           /* --tx-s */
-  --color-text-tertiary: #5E5C57;            /* --tx-t */
+  --color-text-tertiary: #8A8780;            /* --tx-t */
   --color-text-inverse: #16181B;
   --color-text-menu: #C9C7C1;
   --color-text-meta: #8B8983;
-  --color-text-placeholder: #5E5C57;
+  --color-text-placeholder: #8A8780;
   --color-text-link: #D7B45F;                /* --link — gold, readable on charcoal */
   --color-text-wikilink: #E7CE92;
   --color-text-backlink: #D7B45F;
@@ -938,7 +938,7 @@
   --color-db-add-btn-bg: #221D10;
   --color-db-add-btn-text: #C9A24B;
   --color-db-add-btn-hover: #2D2615;
-  --color-db-empty-text: #5E5C57;
+  --color-db-empty-text: #8A8780;
   --color-db-kanban-column-bg: #16181B;
   --color-db-kanban-column-border: #26282C;
   --color-db-kanban-card-bg: #1E2024;
@@ -1023,7 +1023,7 @@
  *   Warm creamy off-whites with peach/orange accents.
  *   Surfaces:  Cream #FBF6EE · Page #FFFCF7 · Raised #FFFFFF · Sidebar #F4E9D8 · Border #E8D7BD / #D6C0A0
  *   Peach:     900 #6B2E10 · 700 #A03E13 · 500 #E96E3A (brand) · 300 #FFA577 · 100 #FFE4D1
- *   Text:      Heading #2A1B10 · Primary #3A2A1F · Secondary #7A6553 · Tertiary #A6907A · Disabled #C9B59C
+ *   Text:      Heading #2A1B10 · Primary #3A2A1F · Secondary #7A6553 · Tertiary #7A6551 · Disabled #C9B59C
  *   Functional: success #2F9E5A · warning #C97A14 · danger #C9402B · info #2A6FB5
  */
 [data-theme="peaches"] {
@@ -1046,11 +1046,11 @@
   --color-text-primary: #3A2A1F;
   --color-text-heading: #2A1B10;
   --color-text-secondary: #7A6553;
-  --color-text-tertiary: #A6907A;
+  --color-text-tertiary: #7A6551;
   --color-text-inverse: #FFFCF7;
   --color-text-menu: #3A2A1F;
   --color-text-meta: #7A6553;
-  --color-text-placeholder: #A6907A;
+  --color-text-placeholder: #7A6551;
   --color-text-link: #C9531F;                /* Burnt peach for clear contrast on cream */
   --color-text-wikilink: #A03E13;
   --color-text-backlink: #C9531F;
@@ -1185,7 +1185,7 @@
   --color-db-add-btn-bg: #FFF0E2;
   --color-db-add-btn-text: #C9531F;
   --color-db-add-btn-hover: #FFE4D1;
-  --color-db-empty-text: #A6907A;
+  --color-db-empty-text: #7A6551;
   --color-db-kanban-column-bg: #FBF6EE;
   --color-db-kanban-column-border: #E8D7BD;
   --color-db-kanban-card-bg: #FFFFFF;
@@ -1268,7 +1268,7 @@
  *   Deep cool charcoal base with fresh minty-green accents.
  *   Core ramp:  Ink #0E1513 · Sidebar #121A18 · Surface #161F1C · Raised #1D2825 · Hover #22302C · Border #2A3833 · Border strong #364741
  *   Mint:       900 #0F3A2D · 700 #1F7A5A · 500 #34D399 (brand) · 300 #6EE7B7 · 100 #A7F3D0
- *   Text:       Heading #F3FBF8 · Primary #D8E5E0 · Secondary #97A8A2 · Tertiary #67756F · Disabled #485651
+ *   Text:       Heading #F3FBF8 · Primary #D8E5E0 · Secondary #97A8A2 · Tertiary #82918A · Disabled #485651
  *   Functional: success #4ADE80 · warning #FBBF24 · danger #F87171 · info #5EEAD4
  */
 [data-theme="midnight-mint"] {
@@ -1291,11 +1291,11 @@
   --color-text-primary: #D8E5E0;
   --color-text-heading: #F3FBF8;
   --color-text-secondary: #97A8A2;
-  --color-text-tertiary: #67756F;
+  --color-text-tertiary: #82918A;
   --color-text-inverse: #0E1513;
   --color-text-menu: #D8E5E0;
   --color-text-meta: #97A8A2;
-  --color-text-placeholder: #67756F;
+  --color-text-placeholder: #82918A;
   --color-text-link: #6EE7B7;
   --color-text-wikilink: #A7F3D0;
   --color-text-backlink: #6EE7B7;
@@ -1430,7 +1430,7 @@
   --color-db-add-btn-bg: #0F3A2D;
   --color-db-add-btn-text: #6EE7B7;
   --color-db-add-btn-hover: #1A3D33;
-  --color-db-empty-text: #67756F;
+  --color-db-empty-text: #82918A;
   --color-db-kanban-column-bg: #161F1C;
   --color-db-kanban-column-border: #2A3833;
   --color-db-kanban-card-bg: #1D2825;
@@ -1514,7 +1514,7 @@
  *   Core ramp:  Ink #0F0B06 · Sidebar #15100A · Page #1A140D · Raised #221A11 · Tertiary #2A2117 · Border #342919 · Border strong #463821
  *   Patina:     900 #133029 · 700 #2D6B5F · 500 #4FA694 (brand) · 300 #7EC8B8 · 100 #B5E3D8
  *   Bronze:     900 #3E2A0E · 700 #7A5320 · 500 #C8853E · 300 #E2A86A · 100 #F0D4A8 (warm secondary accent)
- *   Text:       Heading #F5EBD8 · Primary #DBCFB8 · Secondary #9A8B70 · Tertiary #6D5F47 · Disabled #4A3F2E
+ *   Text:       Heading #F5EBD8 · Primary #DBCFB8 · Secondary #9A8B70 · Tertiary #958161 · Disabled #4A3F2E
  *   Functional: success #4FA694 · warning #E2A86A · danger #D87060 · info #7EC8B8
  */
 [data-theme="ancient-bronze"] {
@@ -1537,11 +1537,11 @@
   --color-text-primary: #DBCFB8;
   --color-text-heading: #F5EBD8;
   --color-text-secondary: #9A8B70;
-  --color-text-tertiary: #6D5F47;
+  --color-text-tertiary: #958161;
   --color-text-inverse: #0F0B06;
   --color-text-menu: #DBCFB8;
   --color-text-meta: #9A8B70;
-  --color-text-placeholder: #6D5F47;
+  --color-text-placeholder: #958161;
   --color-text-link: #7EC8B8;                /* Patina 300 — readable on warm-black */
   --color-text-wikilink: #E2A86A;            /* Bronze 300 — counterpoint accent */
   --color-text-backlink: #7EC8B8;
@@ -1676,7 +1676,7 @@
   --color-db-add-btn-bg: #133029;
   --color-db-add-btn-text: #7EC8B8;
   --color-db-add-btn-hover: #1F3A33;
-  --color-db-empty-text: #6D5F47;
+  --color-db-empty-text: #958161;
   --color-db-kanban-column-bg: #1A140D;
   --color-db-kanban-column-border: #342919;
   --color-db-kanban-card-bg: #221A11;
@@ -1781,11 +1781,11 @@
   --color-text-primary: #34302B;
   --color-text-heading: #1F1A16;
   --color-text-secondary: #6B635A;
-  --color-text-tertiary: #948B80;
+  --color-text-tertiary: #6B635A;
   --color-text-inverse: #FBFAF7;
   --color-text-menu: #34302B;
   --color-text-meta: #6B635A;
-  --color-text-placeholder: #948B80;
+  --color-text-placeholder: #6B635A;
   --color-text-link: #8B2E22;
   --color-text-wikilink: #5A1F18;
   --color-text-backlink: #8B2E22;
@@ -1923,7 +1923,7 @@
   --color-db-add-btn-bg: #F6ECEA;
   --color-db-add-btn-text: #8B2E22;
   --color-db-add-btn-hover: #E8C9C2;
-  --color-db-empty-text: #948B80;
+  --color-db-empty-text: #6B635A;
   --color-db-kanban-column-bg: #F2F0EC;
   --color-db-kanban-column-border: #C9C3B8;
   --color-db-kanban-card-bg: #FBFAF7;
@@ -2007,7 +2007,7 @@
  *   Cream newsprint stock, two flat inks (primary + brick red accent),
  *   hairline rules do all structural work, zero radius everywhere.
  *   --paper #F2ECE0 / --paper2 #EBE3D3 / --paper3 #E3DAC7
- *   --ink #1C1916 / --ink2 #5B544A / --ink3 #938A7B
+ *   --ink #1C1916 / --ink2 #5B544A / --ink3 #6C6458
  *   --red #B23A2B / --rule #1C1916 / --hair #CFC5B2 / --hair2 #DED5C2 */
 [data-theme="almanac-day"] {
   --color-surface-primary: #F2ECE0;
@@ -2026,10 +2026,10 @@
   --color-text-primary: #1C1916;
   --color-text-heading: #1C1916;
   --color-text-secondary: #5B544A;
-  --color-text-tertiary: #938A7B;
+  --color-text-tertiary: #6C6458;
   --color-text-inverse: #F2ECE0;
   --color-text-menu: #1C1916;
-  --color-text-placeholder: #938A7B;
+  --color-text-placeholder: #6C6458;
   --color-text-link: #B23A2B;
   --color-text-wikilink: #B23A2B;
   --color-text-backlink: #B23A2B;
@@ -2152,7 +2152,7 @@
   --color-db-add-btn-bg: rgba(178,58,43,0.08);
   --color-db-add-btn-text: #B23A2B;
   --color-db-add-btn-hover: rgba(178,58,43,0.15);
-  --color-db-empty-text: #938A7B;
+  --color-db-empty-text: #6C6458;
   --color-db-kanban-column-bg: transparent;
   --color-db-kanban-column-border: #CFC5B2;
   --color-db-kanban-card-bg: #F2ECE0;
@@ -2221,10 +2221,10 @@
   --color-text-primary: #ECE4D2;
   --color-text-heading: #ECE4D2;
   --color-text-secondary: #A89D86;
-  --color-text-tertiary: #766C57;
+  --color-text-tertiary: #90846A;
   --color-text-inverse: #17140E;
   --color-text-menu: #ECE4D2;
-  --color-text-placeholder: #766C57;
+  --color-text-placeholder: #90846A;
   --color-text-link: #DB5C45;
   --color-text-wikilink: #DB5C45;
   --color-text-backlink: #DB5C45;
@@ -2347,7 +2347,7 @@
   --color-db-add-btn-bg: rgba(219,92,69,0.10);
   --color-db-add-btn-text: #DB5C45;
   --color-db-add-btn-hover: rgba(219,92,69,0.18);
-  --color-db-empty-text: #766C57;
+  --color-db-empty-text: #90846A;
   --color-db-kanban-column-bg: transparent;
   --color-db-kanban-column-border: #352F22;
   --color-db-kanban-card-bg: #17140E;

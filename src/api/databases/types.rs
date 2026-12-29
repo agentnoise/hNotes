@@ -117,6 +117,9 @@ pub struct UpdateDatabaseRequest {
     /// Default view (optional).
     #[serde(default)]
     pub default_view: Option<String>,
+    /// Whether the rows may count as tasks (optional).
+    #[serde(default)]
+    pub tasks: Option<bool>,
     /// Sort configuration (optional, null to clear).
     #[serde(default)]
     pub sort: Option<Option<crate::databases::SortConfig>>,

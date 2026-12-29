@@ -27,5 +27,5 @@ Rows are deleted at once, and a message with **Undo** shows for ten seconds. Und
 ## Use it elsewhere
 
 - Show its rows in a note with a [query block](Query%20blocks.md).
-- With a status column, its rows count as [Tasks](Tasks.md).
+- With a status column, its rows count as [Tasks](Tasks.md). You can turn that off under **Columns**.
 - If your workspace uses git, see [Databases in git](Databases%20in%20git.md).

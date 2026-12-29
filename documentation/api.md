@@ -464,7 +464,7 @@ These endpoints replaced the legacy `POST /api/v1/system/pick-directory` (the na
 
 #### `GET /api/v1/system/list-directory`
 
-**Query**: `?path=<absolute_path>` (optional; defaults to the backend process's `$HOME`, or `/` if unset)
+**Query**: `?path=<absolute_path>` (optional; defaults to the data folder when the server runs in a container with a volume on it, otherwise to the backend process's `$HOME`, or `/` if unset)
 
 Returns the entries of a directory on the backend's filesystem so the browser can render a navigation UI. Entries are sorted directories-first, then case-insensitive alphabetical.
 

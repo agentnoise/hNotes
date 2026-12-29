@@ -53,18 +53,20 @@
   const ago = (ms: number | null): string => (ms === null ? '' : formatRelativeTime(ms / 1000));
   const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-  /** The stat line: only non-zero kinds, notes always. */
+  /** The stat line: only non-zero kinds; in Classic notes always, and the
+   *  folders and tasks too, which have their own place in Notebook. */
   const stats = $derived.by((): string[] => {
     if (!overview) return [];
     const c = overview.counts;
-    const out = [plural(c.notes, 'note')];
-    if (overview.subfolders.length) out.push(plural(overview.subfolders.length, 'folder'));
+    const planner = isNotebookLayout();
+    const out = c.notes || !planner ? [plural(c.notes, 'note')] : [];
+    if (overview.subfolders.length && !planner) out.push(plural(overview.subfolders.length, 'folder'));
     if (c.databases) out.push(plural(c.databases, 'database'));
     if (c.whiteboards) out.push(plural(c.whiteboards, 'whiteboard'));
     if (c.written_notes) out.push(plural(c.written_notes, 'written note'));
     if (c.pdfs) out.push(plural(c.pdfs, 'PDF'));
-    if (overview.tasks.open) out.push(plural(overview.tasks.open, 'open task'));
-    return out;
+    if (overview.tasks.open && !planner) out.push(plural(overview.tasks.open, 'open task'));
+    return out.length ? out : ['No files yet'];
   });
 
   const isEmpty = $derived(

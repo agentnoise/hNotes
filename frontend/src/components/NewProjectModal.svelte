@@ -32,7 +32,7 @@
 
 <Modal isOpen={isNewProjectOpen()} onClose={closeNewProject} titleId="new-project-title">
   <h3 id="new-project-title" class="modal-title">New project</h3>
-  <p class="new-project-where">In {newProjectFolder()}, with a page and a Task database.</p>
+  <p class="new-project-where">In {newProjectFolder()}, with a note and a Task database.</p>
   <input
     bind:this={inputEl}
     class="new-project-input"

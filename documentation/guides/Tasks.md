@@ -14,6 +14,8 @@ A database holds tasks when it has a select column with a "done" option, such as
 
 Rows without a title are left out.
 
+Some databases have a status but aren't a to-do list, such as orders or parts. Open the database, click **Columns** and untick **Count the rows as tasks**. Its rows then stay off [Today](Today.md), folder pages and task lists.
+
 ## List tasks in a note
 
 Type `/` and pick one of these:

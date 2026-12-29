@@ -17,7 +17,6 @@
 
 import { createNewNote, createNewFolder, getCurrentRootPath } from './fileTree.svelte';
 import { refreshTree, announceNewFolder } from './fileTree.svelte';
-import { setSelectedPath } from './selectedNote.svelte';
 import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
 import { seedFolderOverview } from './autoAttributesSeed';
 import { finishTemplateNote } from './newNotePicture';
@@ -121,7 +120,8 @@ export async function confirmCreateItem(name: string): Promise<void> {
       if (type === 'folder') {
         announceNewFolder(result.path);
       } else {
-        setSelectedPath(result.path);
+        // Opens it, like a blank note; selecting only highlights its line.
+        openTab(result.path);
       }
     }
   } else {

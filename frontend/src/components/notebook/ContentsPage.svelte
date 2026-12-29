@@ -26,7 +26,7 @@
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { TAB_TRASH } from '@stores/tabs.svelte';
   import { getActiveWorkspace, getActiveWorkspaceId, getWorkspaces, setActiveWorkspace } from '@stores/workspaceStore.svelte';
-  import { besideDays, chaptersOf, countPages, firstLines, journalLines, type Chapter, type JournalLine } from '@utils/contents';
+  import { besideDays, chaptersOf, countFiles, filesLabel, firstLines, journalLines, type Chapter, type JournalLine } from '@utils/contents';
   import { monthHeading } from '@utils/journal';
   import { createNameJump, foldLine, folds, isLetter } from '@utils/listKeys';
   import { folderInk, folderOfTab } from '@utils/notebookPages';
@@ -65,9 +65,8 @@
       return { ...chapter, nodes, months: journalLines(days ?? []), first: firstLines(nodes) };
     }),
   );
-  const pages = $derived(countPages(getTree()));
+  const files = $derived(countFiles(getTree()));
 
-  const pageCount = (n: number): string => (n === 1 ? '1 page' : `${n} pages`);
   const workspaces = $derived<PageMenuItem[]>([
     ...getWorkspaces().map((w) => ({ label: w.name, on: w.id === getActiveWorkspaceId(), run: () => setActiveWorkspace(w.id) })),
     { label: 'New workspace', run: () => requestOpenSettings('workspaces', true), apart: true },
@@ -137,7 +136,7 @@
     <section class="insert contents" aria-label="Contents" onkeydown={onKeydown}>
       <h1 class="insert__title contents__title" tabindex="-1">Contents</h1>
       <p class="insert__lead contents__lead">
-        {getActiveWorkspace()?.name ?? 'No workspace yet'}, {pageCount(pages)}.
+        {getActiveWorkspace()?.name ?? 'No workspace yet'}, {filesLabel(files).toLowerCase()}.
         <PageMenu label="Change workspace" buttonClass="nb-link" items={workspaces}>Change workspace</PageMenu>
       </p>
 
@@ -151,7 +150,7 @@
                 {#if part.folder}<FolderGlyph folder={part.path} size={20} />{:else}<FileText size={20} strokeWidth={2} aria-hidden="true" />{/if}
                 <span class="chapter__name">{part.name}</span>
                 <i class="chapter__dots" aria-hidden="true"></i>
-                <span class="chapter__pages" title={pageCount(part.pages)}>{part.pages}</span>
+                <span class="chapter__count" title={filesLabel(part.files)}>{part.files}</span>
               </button>
               {#if open && part.folder}
                 {@const folder = part.folder}
@@ -296,7 +295,7 @@
     margin-bottom: 10px;
     border-bottom: 2px dotted var(--color-border-secondary);
   }
-  .chapter__pages {
+  .chapter__count {
     flex: none;
     font-size: 15px;
     color: var(--color-text-secondary);

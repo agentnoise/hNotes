@@ -31,7 +31,7 @@
   });
 </script>
 
-<nav class="slips" aria-label="Last used pages" bind:this={row}>
+<nav class="slips" aria-label="Used last" bind:this={row}>
   {#each pages as path (path)}
     {@const name = pageName(path)}
     <button

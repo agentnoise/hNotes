@@ -47,7 +47,7 @@
         [[mod, 'O'], 'Go to a note by name'],
         [[mod, 'K'], 'Search in notes'],
         [[mod, '/'], 'All commands'],
-        [['Esc'], 'Back to the page'],
+        [['Esc'], 'Back to the note'],
       ],
     },
     {

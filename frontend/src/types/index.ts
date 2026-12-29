@@ -508,6 +508,8 @@ export interface DatabaseSchema {
   name: string;
   columns: ColumnDef[];
   default_view: string;
+  /** False when the user said its rows aren't tasks. Older servers leave it out. */
+  tasks?: boolean;
   sort?: SortConfig | null;
   filters: FilterConfig[];
 }
@@ -613,6 +615,8 @@ export interface UpdateDatabaseRequest {
   reorder_columns?: string[];
   update_columns?: Record<string, ColumnUpdateRequest>;
   default_view?: string;
+  /** Whether the rows may count as tasks */
+  tasks?: boolean;
   sort?: SortConfig | null;
   filters?: FilterConfig[];
   /** Batch row updates (optional, for multi-row updates in a single request) */

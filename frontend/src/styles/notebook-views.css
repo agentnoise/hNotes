@@ -148,14 +148,16 @@
   white-space: nowrap;
 }
 
-/* An option is a small square of its color and its name. */
+/* An option is its name, marked with a highlighter in its color. A solid
+   square of the same colors is a folder. */
 [data-layout="notebook"] .nb-book .db-select-pill,
 [data-layout="notebook"] .nb-book .db-multiselect-pill,
 [data-layout="notebook"] .nb-page .kanban-badge {
-  padding: 0;
+  padding: 1px 7px;
   border: none;
-  background: none;
-  color: inherit;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--option) var(--nb-option-wash), var(--color-surface-primary));
+  color: var(--color-text-primary);
   font-family: var(--font-ui);
   font-size: inherit;
   font-weight: 400;
@@ -164,18 +166,7 @@
 }
 [data-layout="notebook"] .nb-book .db-multiselect-pill,
 [data-layout="notebook"] .nb-page .kanban-badge {
-  margin-right: 10px;
-}
-[data-layout="notebook"] .nb-book .db-select-pill::before,
-[data-layout="notebook"] .nb-book .db-multiselect-pill::before,
-[data-layout="notebook"] .nb-page .kanban-badge::before {
-  content: '';
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-right: 7px;
-  border-radius: 3px;
-  background: var(--option);
+  margin-right: 4px;
 }
 [data-layout="notebook"] .nb-book .db-cell-input,
 [data-layout="notebook"] .nb-book .db-cell-select,

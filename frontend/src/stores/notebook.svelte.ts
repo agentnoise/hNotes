@@ -77,7 +77,7 @@ export function toggleContents(): void {
   else openContents();
 }
 
-/** The folder unfolded in Contents, one at a time; '' for the loose pages. */
+/** The folder unfolded in Contents, one at a time; '' for the loose files. */
 export function getOpenChapter(): string | null {
   return chapter;
 }

@@ -259,6 +259,7 @@ fn create_database_named(
             default_view: "table".to_string(),
             sort: None,
             filters: vec![],
+            tasks: true,
         },
         rows: vec![],
         created_at: now.clone(),
@@ -327,6 +328,7 @@ fn get_database_from_conn(conn: &Connection) -> io::Result<HnotesDatabase> {
                 .unwrap_or_else(|| "table".to_string()),
             sort,
             filters,
+            tasks: meta.get(TASKS_KEY).map(String::as_str) != Some("off"),
         },
         rows,
         created_at: meta.get("created_at").cloned().unwrap_or_default(),
@@ -450,6 +452,24 @@ pub fn upsert_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Resul
     Ok(())
 }
 
+/// Meta key that is `off` when a database's rows don't count as tasks. Absent
+/// otherwise, so databases that never used the setting stay as they are.
+const TASKS_KEY: &str = "tasks";
+
+pub(crate) fn write_tasks_setting(conn: &Connection, tasks: bool) -> rusqlite::Result<()> {
+    if tasks {
+        conn.execute("DELETE FROM _hnotesdb_meta WHERE key = ?", params![TASKS_KEY])?;
+        Ok(())
+    } else {
+        upsert_meta(conn, TASKS_KEY, "off")
+    }
+}
+
+/// Whether the database's rows may count as tasks.
+pub(crate) fn read_tasks_setting(conn: &Connection) -> io::Result<bool> {
+    Ok(read_meta(conn)?.get(TASKS_KEY).map(String::as_str) != Some("off"))
+}
+
 /// Apply the in-memory `db` state to disk as a single SQLite transaction.
 /// Diffs columns vs. the live `_hnotesdb_columns` (add via ALTER, drop via ALTER,
 /// update display name/options/position in place), and replaces all rows in `data`.
@@ -476,6 +496,7 @@ pub fn write_database_atomic(root: &Path, db_path: &str, db: &HnotesDatabase) ->
             "filters_json",
             &serde_json::to_string(&db.schema.filters).unwrap_or_else(|_| "[]".to_string()),
         )?;
+        write_tasks_setting(&tx, db.schema.tasks)?;
         upsert_meta(&tx, "updated_at", &now)?;
 
         // Diff columns.

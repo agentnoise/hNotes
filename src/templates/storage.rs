@@ -7,7 +7,7 @@ use crate::databases::sqlite::{
     open_db, open_db_readonly, quote_ident, rusqlite_to_io,
     FORMAT_VERSION,
 };
-use crate::databases::storage::{get_database, upsert_meta};
+use crate::databases::storage::{get_database, upsert_meta, write_tasks_setting};
 use crate::databases::{slug_from_name, HnotesDatabase, HNOTESDB_EXT};
 use crate::storage::helpers::rename_with_fallback;
 use crate::storage::path_util::PathUtil;
@@ -582,6 +582,7 @@ fn write_schema_only_db(target_path: &Path, db: &HnotesDatabase) -> io::Result<(
             "filters_json",
             &serde_json::to_string(&db.schema.filters).unwrap_or_else(|_| "[]".to_string()),
         )?;
+        write_tasks_setting(&tx, db.schema.tasks)?;
         upsert_meta(&tx, "created_at", &now)?;
         upsert_meta(&tx, "updated_at", &now)?;
         upsert_meta(&tx, "format_version", &FORMAT_VERSION.to_string())?;
@@ -948,6 +949,7 @@ pub fn ensure_project_template(root: &Path) -> io::Result<(String, bool)> {
             default_view: "kanban".to_string(),
             sort: None,
             filters: vec![],
+            tasks: true,
         },
         rows: vec![],
         created_at: now.clone(),

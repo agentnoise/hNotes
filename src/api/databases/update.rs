@@ -73,6 +73,9 @@ async fn handle_update_database(
         apply_reorder_columns(&mut db, body.reorder_columns)?;
         apply_update_columns(&mut db, body.update_columns);
         apply_default_view(&mut db, body.default_view)?;
+        if let Some(tasks) = body.tasks {
+            db.schema.tasks = tasks;
+        }
         apply_sort(&mut db, body.sort)?;
         apply_filters(&mut db, body.filters);
         apply_row_updates(&mut db, body.row_updates);
