@@ -689,6 +689,8 @@
   --nb-on-today: #1E2523;
   --nb-tab-plain: #E3EAE7;
   --nb-on-tab: #FFFFFF;
+  /* How strong the mark behind a database option is. */
+  --nb-option-wash: 24%;
   --nb-tab-violet: #63539B;
   --nb-tab-blue: #2D6A86;
   --nb-tab-green: #4A7338;
@@ -717,6 +719,7 @@
   --nb-today: #DCA91C;
   --nb-tab-shadow: rgba(0, 0, 0, 0.65);
   --nb-tab-plain: #3B4A50;
+  --nb-option-wash: 55%;
   --nb-tab-violet: #7060AC;
   --nb-tab-blue: #357390;
   --nb-tab-green: #4F7C3D;
@@ -748,7 +751,9 @@
   margin-bottom: 14px;
 }
 
-/* Today: the note has the most room, and the lists are in TodayPlanner. */
+/* Today: the note has the full width and larger text, but leaves the open
+   tasks (TodayPlanner) in sight. Its room is the same empty and in use, so
+   nothing moves when writing starts. */
 [data-layout="notebook"] .nb-page .today__kicker {
   margin-bottom: 2px;
   font-size: 18px;
@@ -789,7 +794,7 @@
   border-bottom: none;
 }
 [data-layout="notebook"] .nb-page .daily-embed__editor .ProseMirror {
-  min-height: clamp(220px, 32vh, 380px);
+  min-height: clamp(150px, 20vh, 260px);
   font-size: 20px;
   line-height: 1.55;
 }

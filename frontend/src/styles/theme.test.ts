@@ -924,3 +924,37 @@ describe('Theme semantic parity', () => {
     }
   });
 });
+
+describe('Contrast of small grey text', () => {
+  const luminance = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string): number => {
+    const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (light + 0.05) / (dark + 0.05);
+  };
+
+  const css = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+  const themes = [...css.matchAll(/^(:root|\[data-theme="[^"]+"\]) \{([\s\S]*?)^\}/gm)]
+    .map(([, name, body]) => ({
+      name,
+      color: (token: string) => body.match(new RegExp(`--color-${token}:\\s*(#[0-9a-fA-F]{6});`))?.[1] ?? '',
+    }))
+    .filter((t) => t.color('text-tertiary'));
+
+  it('finds the themes', () => {
+    expect(themes.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it.each(themes)('is enough to read in $name (WCAG AA)', ({ color }) => {
+    for (const text of ['text-secondary', 'text-tertiary', 'text-placeholder', 'db-empty-text']) {
+      for (const surface of ['surface-primary', 'surface-secondary', 'surface-sidebar']) {
+        expect(contrast(color(text), color(surface)), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});

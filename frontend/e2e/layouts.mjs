@@ -756,6 +756,27 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.click('.entry:has-text("Copper")');
     await at(page, 'Copper.md');
   });
+  await step('A status is marked by highlighting, not by a folder square', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + BOOKS, { waitUntil: 'networkidle' });
+    const marks = await desk.locator('.db-select-pill').evaluateAll((all) =>
+      all.map((e) => [getComputedStyle(e, '::before').content, getComputedStyle(e).backgroundColor]));
+    if (!marks.length || marks.some(([square, wash]) => square !== 'none' || wash === 'rgba(0, 0, 0, 0)')) throw new Error(JSON.stringify(marks));
+    await desk.context().close();
+  });
+  await step('A folder has the same count everywhere, and its own page lists nothing twice', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(`${origin}/notes/Projects/.Projects.md`, { waitUntil: 'networkidle' });
+    await desk.waitForSelector('.nb-page .planner .line');
+    if (await desk.locator('.planner .part__side:has-text("Folders")').count()) throw new Error('the folders are on both pages');
+    const listed = await desk.locator('.folder-page .entry--folder:has-text("Active") .entry__about').innerText();
+    await desk.click('button:has-text("Use both pages")');
+    await desk.waitForSelector('.planner .part__side:has-text("Folders")');
+    const about = await desk.locator('.planner li:has-text("Active")').last().innerText();
+    if (!about.includes(`${listed} file`)) throw new Error(`the list says ${listed}, the page says ${about}`);
+    await desk.click('button:has-text("Use one page")');
+    await desk.context().close();
+  });
   await step('Pages and folders are renamed and deleted from the lists, and a delete can be undone', async () => {
     const desk = await open({ viewport: { width: 1280, height: 860 } });
     await desk.goto(origin + COPPER, { waitUntil: 'networkidle' });
@@ -1524,7 +1545,7 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.waitForSelector('.day--today.day--written.day--on');
     await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
   });
-  await step('Today has its sections in order, names beside them, and most room for the note', async () => {
+  await step('Today has its sections in order, names beside them, room for the note and the tasks in sight', async () => {
     await page.click('.tab--today');
     await page.waitForSelector('.today__recent .line');
     const names = await page.locator('.part__name').evaluateAll((all) => all.map((e) => e.firstChild.textContent.trim() || e.children[0].textContent));
@@ -1532,7 +1553,13 @@ async function checkBook(browser, origin, cookie, storage) {
     const box = (sel) => page.locator(sel).first().boundingBox();
     const [name, list, note, planner] = [await box('.part__side'), await box('.part__body'), await box('.daily-embed__editor'), await box('.planner')];
     if (list.x < name.x + name.width || list.y > name.y + 5) throw new Error('the name is not beside its list');
-    if (note.height < 220 || note.width < planner.width - 1) throw new Error(`the note is ${note.width} by ${note.height}`);
+    if (note.height < 150 || note.width < planner.width - 1) throw new Error(`the note is ${note.width} by ${note.height}`);
+    const frame = await box('.nb-sheet');
+    const task = await page.locator('.part__side:has-text("Open tasks")').locator('xpath=..').locator('li').last().boundingBox();
+    if (task.y + task.height > frame.y + frame.height) throw new Error('the open tasks are below the edge of the page');
+    await page.click('.daily-embed .ProseMirror');
+    const writing = await box('.planner');
+    if (Math.abs(writing.y - planner.y) > 1) throw new Error('the lists moved when writing started');
     await page.click('.part__folder:has-text("Active projects")');
     await page.waitForSelector('.folder-page__name:text-is("Active")');
     await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
@@ -2099,6 +2126,94 @@ async function openWorkspaces(page) {
   await page.locator('button:has-text("Settings"), button[aria-label*="Settings" i]').first().click();
   await page.locator(`${SETTINGS} button:has-text("Workspaces")`).first().click();
   await page.waitForSelector('.workspace-section');
+}
+
+/** Managing a database's columns, and a note from a template. Runs last: it
+ *  adds to the workspace in `root`. */
+async function checkColumns(browser, origin, cookie, look, root) {
+  const problems = [];
+  const [name, value] = cookie.split('=');
+  const shoot = (page, shot) => shots && page.screenshot({ path: path.join(shots, `${look.name}-${shot}.png`) });
+  const run = async (what, viewport, check) => {
+    const context = await browser.newContext({ viewport });
+    try {
+      await context.addCookies([{ name, value, url: origin }]);
+      await context.addInitScript((s) => Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)), look.storage);
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on('pageerror', (e) => problems.push(`${look.name}, ${what}: script error: ${e.message}`));
+      await check(page);
+    } catch (e) {
+      problems.push(`${look.name}, ${what}: ${e.message.split('\n')[0]}`);
+    }
+    await context.close();
+  };
+  const desk = { width: 1280, height: 860 };
+  await run('columns of a database', desk, async (page) => {
+    await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+    await page.evaluate(async (at) => {
+      const call = async (url, body) => (await fetch(`/api/v1${url}${at}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      })).json();
+      const db = await call('/databases', { name: 'Orders', columns: [
+        { name: 'Item', type: 'text' }, { name: 'Status', type: 'select', options: ['Ordered', 'Done'] },
+      ] });
+      await call(`/databases/${db.path}/rows`, { fields: { [db.schema.columns[0].id]: 'Brass knobs' } });
+    }, `?root=${encodeURIComponent(root)}`);
+    const task = page.locator('text=Brass knobs');
+    await page.reload({ waitUntil: 'networkidle' });
+    await task.first().waitFor();
+
+    await page.goto(`${origin}/databases/orders`, { waitUntil: 'networkidle' });
+    await page.click('.db-btn:has-text("Columns")');
+    await page.click('.column-list-item:has-text("Item") [aria-label="Rename column"]');
+    await page.fill('.column-rename-input', 'Part');
+    await page.press('.column-rename-input', 'Enter');
+    await page.waitForSelector('.column-list-name:text-is("Part")');
+    await page.click('.column-list-item:has-text("Part") [title="Move down"]');
+    await page.waitForSelector('.column-list-item:nth-of-type(2):has-text("Part")');
+    const count = page.locator('.column-tasks input');
+    if (!(await count.isChecked())) throw new Error('tasks are off to begin with');
+    await shoot(page, 'columns');
+    const saved = page.waitForResponse((r) => r.request().method() === 'PUT');
+    await count.uncheck();
+    await saved;
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click('.db-btn:has-text("Columns")');
+    if (await count.isChecked()) throw new Error('the choice about tasks was lost');
+    if ((await page.locator('.column-list-name').allTextContents()).join() !== 'Status,Part') throw new Error('the columns are not as left');
+
+    await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+    await page.waitForSelector(':text("Recently changed")');
+    // Its page may be listed; its row may not.
+    if (await task.count()) throw new Error('its rows are still tasks');
+  });
+  await run('Side tabs on a phone', { width: 390, height: 844 }, async (page) => {
+    if (!look.name.startsWith('notebook')) return;
+    await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+    await page.click('.nb-bar button:has-text("Contents")');
+    await openAppearance(page);
+    await page.waitForSelector('#picture-size-label');
+    if (await page.locator('#side-tabs-label').count()) throw new Error('offers side tabs');
+  });
+  await run('a note from a template', desk, async (page) => {
+    mkdirSync(path.join(root, '.assets/templates/notes'), { recursive: true });
+    writeFileSync(path.join(root, '.assets/templates/notes/Checklist.md'), 'Sharpen the chisels first.\n');
+    await page.goto(`${origin}/notes/Learning/Copper.md`, { waitUntil: 'networkidle' });
+    if (look.name.startsWith('notebook')) {
+      await page.locator('.folder-tools__note').first().click();
+    } else {
+      await page.click('[aria-label="Create new item"]');
+      await page.click('.menu-item:has-text("New Note")');
+    }
+    await page.waitForSelector('.template-item');
+    const windows = await page.locator('.modal-overlay').count();
+    if (windows !== 1) throw new Error(`${windows} windows on top of each other`);
+    await page.click('.template-item:has-text("Checklist")');
+    await page.click('.modal-actions .btn-confirm');
+    await page.waitForSelector('.ProseMirror :text("Sharpen the chisels first")');
+  });
+  return problems;
 }
 
 async function openAppearance(page) {
@@ -2732,6 +2847,7 @@ async function checkLook(browser, look) {
     if (part !== 'screens' && look.name === 'notebook-light') problems.push(...(await checkBook(browser, origin, cookie, look.storage)));
     if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkClassicKeys(browser, origin, cookie, look.storage)));
     if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkSwitching(browser, origin, cookie)));
+    if (part !== 'screens') problems.push(...(await checkColumns(browser, origin, cookie, look, path.join(dir, 'notes'))));
   } finally {
     web?.closeAllConnections();
     web?.close();

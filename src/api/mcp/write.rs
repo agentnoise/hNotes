@@ -672,7 +672,7 @@ fn schema_json(db: &HnotesDatabase, path: &str) -> Value {
         "path": format!("{}.hnotesdb", db_rel(path)),
         "name": db.schema.name,
         "columns": cols,
-        "task_database": task_rows::detect(&db.schema.columns).is_some(),
+        "task_database": task_rows::columns_of(&db.schema).is_some(),
     })
 }
 
@@ -875,7 +875,10 @@ fn column<'a>(db: &'a HnotesDatabase, id: &str) -> &'a ColumnDef {
 }
 
 fn task_columns(db: &HnotesDatabase, path: &str) -> Result<task_rows::TaskColumns, String> {
-    task_rows::detect(&db.schema.columns).ok_or_else(|| {
+    task_rows::columns_of(&db.schema).ok_or_else(|| {
+        if !db.schema.tasks {
+            return format!("The user has set {path}'s rows not to count as tasks; use add_database_row / update_database_row");
+        }
         format!("{path} isn't a task database (it needs a Status select column with a Done option); use add_database_row / update_database_row")
     })
 }

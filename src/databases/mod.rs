@@ -64,6 +64,14 @@ pub struct DatabaseSchema {
     /// Filter configurations.
     #[serde(default)]
     pub filters: Vec<FilterConfig>,
+    /// Whether the rows may count as tasks (§71). They only do when the
+    /// columns fit too: see `task_rows::detect`.
+    #[serde(default = "default_tasks")]
+    pub tasks: bool,
+}
+
+fn default_tasks() -> bool {
+    true
 }
 
 fn default_view() -> String {
@@ -229,6 +237,7 @@ mod tests {
                     direction: "asc".to_string(),
                 }),
                 filters: vec![],
+                tasks: true,
             },
             rows: vec![],
             created_at: "2025-01-15T10:30:00Z".to_string(),

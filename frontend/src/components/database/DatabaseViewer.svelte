@@ -17,6 +17,8 @@
     addColumn as storeAddColumn,
     deleteColumn as storeDeleteColumn,
     updateColumn as storeUpdateColumn,
+    reorderColumns as storeReorderColumns,
+    setCountsAsTasks,
     updateCell as storeUpdateCell,
     updateDatabaseName as storeUpdateName,
     setCurrentView,
@@ -379,15 +381,17 @@
 
   async function handleColumnEditorReorder(columnIds: string[]): Promise<void> {
     if (!schema) return;
-    const { updateDatabase } = await import('@api/client');
-    await updateDatabase(schema.id, { reorder_columns: columnIds });
-    // Reload to get updated schema
-    await loadDatabase(schema.id);
+    await storeReorderColumns(schema.id, columnIds);
   }
 
   async function handleColumnEditorUpdateOptions(columnId: string, options: string[]): Promise<void> {
     if (!schema) return;
     await storeUpdateColumn(schema.id, columnId, { options });
+  }
+
+  async function handleSetTasks(on: boolean): Promise<void> {
+    if (!schema) return;
+    await setCountsAsTasks(schema.id, on);
   }
 
   // Close add column dropdown and context menu on outside click
@@ -504,6 +508,8 @@
         onDeleteColumn={handleColumnEditorDelete}
         onReorderColumns={handleColumnEditorReorder}
         onUpdateColumnOptions={handleColumnEditorUpdateOptions}
+        tasks={schema.tasks !== false}
+        onSetTasks={handleSetTasks}
       />
     {/if}
   {:else}

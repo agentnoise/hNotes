@@ -10,6 +10,7 @@
   import Pencil from 'lucide-svelte/icons/pencil';
   import Settings from 'lucide-svelte/icons/settings';
   import Trash2 from 'lucide-svelte/icons/trash-2';
+  import { looksLikeTasks } from '@utils/taskColumns';
   import type { ColumnDef, ColumnType } from '@app-types/index';
 
   interface Props {
@@ -21,6 +22,9 @@
     onDeleteColumn: (columnId: string) => void;
     onReorderColumns: (columnIds: string[]) => void;
     onUpdateColumnOptions: (columnId: string, options: string[]) => void;
+    /** Whether the rows count as tasks, when the columns fit. */
+    tasks: boolean;
+    onSetTasks: (on: boolean) => void;
   }
 
   let {
@@ -32,6 +36,8 @@
     onDeleteColumn,
     onReorderColumns,
     onUpdateColumnOptions,
+    tasks,
+    onSetTasks,
   }: Props = $props();
 
   const COLUMN_TYPES: { value: ColumnType; label: string }[] = [
@@ -344,6 +350,16 @@
     {/each}
   </div>
 
+  {#if looksLikeTasks(columns)}
+    <label class="column-tasks">
+      <input type="checkbox" checked={tasks} onchange={(e) => onSetTasks(e.currentTarget.checked)} />
+      <span>
+        Count the rows as tasks
+        <small>They are listed on Today and on folder pages until they are done.</small>
+      </span>
+    </label>
+  {/if}
+
   <div class="modal-actions">
     <div class="modal-actions__spacer"></div>
     <button class="btn-cancel" onclick={() => { resetFormState(); onClose(); }}>
@@ -452,6 +468,22 @@
   .column-list {
     max-height: 300px;
     overflow-y: auto;
+  }
+
+  .column-tasks {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 12px 0;
+    font-size: 13px;
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+
+  .column-tasks small {
+    display: block;
+    font-size: 12px;
+    color: var(--color-text-secondary);
   }
 
   .column-list-title {

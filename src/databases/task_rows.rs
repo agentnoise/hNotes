@@ -15,6 +15,7 @@
 //!   are open (the kanban shows them as Uncategorized).
 //! - Rows with an empty title are not tasks (blank rows left in the table or
 //!   kanban) and are skipped. A database with no title column has no tasks.
+//! - The user can say that a database's rows aren't tasks (`schema.tasks`).
 //!
 //! Reading: callers pass a connection from `open_db_readonly`.
 //! Ticking: [`set_row_done`] sets a row's status to the done option (or back
@@ -25,8 +26,8 @@ use std::io;
 use rusqlite::Connection;
 
 use super::sqlite::{quote_ident, rusqlite_to_io};
-use super::storage::read_columns;
-use super::{ColumnDef, ColumnType};
+use super::storage::{read_columns, read_tasks_setting};
+use super::{ColumnDef, ColumnType, DatabaseSchema};
 
 const DONE_OPTIONS: &[&str] = &["done", "complete", "completed", "finished", "cancelled", "canceled", "won't do"];
 const TITLE_NAMES: &[&str] = &["task", "name", "title"];
@@ -79,6 +80,11 @@ pub fn detect(columns: &[ColumnDef]) -> Option<TaskColumns> {
     Some(TaskColumns { status: status.id.clone(), title, due })
 }
 
+/// [`detect`], unless the user turned tasks off for this database.
+pub fn columns_of(schema: &DatabaseSchema) -> Option<TaskColumns> {
+    schema.tasks.then(|| detect(&schema.columns)).flatten()
+}
+
 /// The option a ticked task gets: `Done` if there is one, else the first done option.
 pub fn done_option(col: &ColumnDef) -> Option<String> {
     col.options
@@ -118,7 +124,7 @@ pub fn set_row_done(
 ) -> io::Result<StatusChange> {
     let invalid = |m: String| io::Error::new(io::ErrorKind::InvalidInput, m);
     let db = super::storage::get_database(root, db_path)?;
-    let cols = detect(&db.schema.columns)
+    let cols = columns_of(&db.schema)
         .ok_or_else(|| invalid("Not a task database (it needs a Status column with a Done option)".into()))?;
     let col = db.schema.columns.iter().find(|c| c.id == cols.status).expect("detected column exists");
     let row = db
@@ -149,6 +155,9 @@ pub fn set_row_done(
 /// # Errors
 /// SQLite errors reading the columns or rows.
 pub fn read_task_rows(conn: &Connection) -> io::Result<Option<Vec<TaskRow>>> {
+    if !read_tasks_setting(conn)? {
+        return Ok(None);
+    }
     let Some(cols) = detect(&read_columns(conn)?) else {
         return Ok(None);
     };
@@ -281,6 +290,27 @@ mod tests {
                 ("r3", "Finish", None, None, false),
             ]
         );
+    }
+
+    #[test]
+    fn rows_are_not_tasks_when_the_user_says_so() {
+        use crate::databases::storage::{create_database_with_columns, create_row, get_database, write_database_atomic};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = create_database_with_columns(root, "Orders", None, Some(task_columns())).unwrap().1;
+        create_row(root, &path, Some(serde_json::Map::from_iter([("col_t".to_string(), "Screws".into())]))).unwrap();
+        let read = || read_task_rows(&open_db(&root.join("orders.hnotesdb")).unwrap()).unwrap();
+        assert_eq!(read().unwrap().len(), 1);
+
+        for on in [false, true] {
+            let mut db = get_database(root, &path).unwrap();
+            db.schema.tasks = on;
+            write_database_atomic(root, &path, &db).unwrap();
+            let db = get_database(root, &path).unwrap();
+            assert_eq!(db.schema.tasks, on);
+            assert_eq!(columns_of(&db.schema).is_some(), on);
+            assert_eq!(read().is_some(), on);
+        }
     }
 
     #[test]

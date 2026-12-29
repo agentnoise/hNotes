@@ -9,29 +9,31 @@ import { holdsAny } from '@utils/notebookPages';
 export const CHAPTER_LINES = 10;
 
 export interface Chapter {
-  /** The folder's path; '' for the pages that are in no folder. */
+  /** The folder's path; '' for the files that are in no folder. */
   path: string;
   name: string;
   folder: FileNode | null;
   nodes: FileNode[];
-  pages: number;
+  /** Files in it, in all folders below too. */
+  files: number;
 }
 
-/** How many files are in these, in all folders below too. */
-export function countPages(nodes: FileNode[]): number {
-  return nodes.reduce((n, node) => n + (node.is_dir ? countPages(node.children ?? []) : 1), 0);
+/** How many files are in these, in all folders below too. Every count of a
+ *  folder in the Notebook layout is this one. */
+export function countFiles(nodes: FileNode[]): number {
+  return nodes.reduce((n, node) => n + (node.is_dir ? countFiles(node.children ?? []) : 1), 0);
 }
 
-/** A chapter for each top-level folder, in tree order, then the loose pages. */
+/** A chapter for each top-level folder, in tree order, then the loose files. */
 export function chaptersOf(tree: FileNode[]): Chapter[] {
   const chapters = tree
     .filter((n) => n.is_dir)
     .map((folder): Chapter => {
       const nodes = folder.children ?? [];
-      return { path: folder.path, name: folder.name, folder, nodes, pages: countPages(nodes) };
+      return { path: folder.path, name: folder.name, folder, nodes, files: countFiles(nodes) };
     });
   const loose = tree.filter((n) => !n.is_dir);
-  if (loose.length) chapters.push({ path: '', name: 'Loose pages', folder: null, nodes: loose, pages: loose.length });
+  if (loose.length) chapters.push({ path: '', name: 'Loose files', folder: null, nodes: loose, files: loose.length });
   return chapters;
 }
 
@@ -65,4 +67,9 @@ export function besideDays(nodes: FileNode[], inside: string, days: { path: stri
   return nodes
     .flatMap((n) => (n.is_dir && n.path === inside ? (n.children ?? []) : [n]))
     .filter((n) => !holdsAny(n, paths));
+}
+
+/** "1 file", "4 files", "No files". */
+export function filesLabel(n: number): string {
+  return n === 0 ? 'No files' : n === 1 ? '1 file' : `${n} files`;
 }

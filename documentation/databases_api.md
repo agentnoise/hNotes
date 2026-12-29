@@ -210,6 +210,7 @@ Returns the created `DatabaseSchema`.
 - `reorder_columns`: Array of all column IDs in the new order. Must contain exactly the current set of column IDs.
 - `update_columns`: Map of column ID → column updates. Currently supports `{ "options": [...] }` to update the options list for select/multi_select columns. Preserves existing row data (unlike remove + re-add).
 - `default_view`: Must be "table" or "kanban".
+- `tasks`: `false` when the rows aren't tasks, though the columns fit (a status column with a done option); `true` to count them again. The schema in responses has it too.
 - `sort`: Set to a `SortConfig` object, or `null` to clear.
 - `filters`: Replace the full filters array.
 

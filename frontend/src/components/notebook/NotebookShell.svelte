@@ -141,6 +141,8 @@
   const addingTo = $derived(journalShown ? getJournalHome() : shownFolder);
   const leaf = $derived(getLeaf());
   const onePage = $derived(isOnePage());
+  /** The folders above the open page; a folder's own page doesn't list itself. */
+  const trail = $derived(isOverviewNotePath(active ?? '') ? folder.slice(0, Math.max(0, folder.lastIndexOf('/'))) : folder);
   const across = $derived(opensAcross(active));
   const beside = $derived(across ? getBeside() : null);
   /** The Index, Settings or Contents, over the open page. */
@@ -763,8 +765,8 @@
               <span class="nb-back__name">{folder ? pageName(`${folder}.md`) : 'Folders'}</span>
             </button>
           {:else}
-            {#if folder}
-              <FolderTrail {folder} onOpen={openFolder} />
+            {#if trail}
+              <FolderTrail folder={trail} onOpen={openFolder} />
             {:else}
               <button type="button" class="nb-link" onclick={() => openContents()}>Contents</button>
             {/if}
@@ -803,7 +805,7 @@
         <div class="nb-sheet">
           {#if kind === 'note' && active && !onePage && usesBothPages() && getHeadings(active).length > 1}
             <aside class="nb-outline">
-              <h2>On this page</h2>
+              <h2>In this note</h2>
               <NoteOutline note={active} />
             </aside>
           {/if}

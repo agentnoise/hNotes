@@ -344,8 +344,8 @@
         class:active={frozen}
         aria-pressed={frozen}
         onclick={toggleMastheadFrozen}
-        title={frozen ? 'Unfreeze masthead' : 'Freeze masthead'}
-        aria-label={frozen ? 'Unfreeze masthead' : 'Freeze masthead'}
+        title="Keep the title in view"
+        aria-label="Keep the title in view"
       >
         <Pin size={13} strokeWidth={2} />
       </button>

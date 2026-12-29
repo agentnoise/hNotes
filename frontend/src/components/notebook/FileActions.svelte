@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * FileActions — renaming a page or folder, and moving one to the trash: the
+   * FileActions — renaming a file or folder, and moving one to the trash: the
    * questions for both, and the Delete key. Also what a folder's tab or line
    * opens: its menu, and the choice of its color, icon and picture.
    */
@@ -15,7 +15,7 @@
   import { getActiveTab, openTab } from '@stores/tabs.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { restoreItem } from '@stores/trash.svelte';
-  import { pageName } from '@utils/notebookPages';
+  import { kindNoun, pageName } from '@utils/notebookPages';
 
   interface Props {
     /** The open note, for the Delete key; null when it is another kind of page. */
@@ -34,6 +34,8 @@
   const question = $derived(getFileQuestion());
   const nameOf = (path: string, folder: boolean): string => (folder ? (path.split('/').pop() ?? path) : pageName(path));
   const name = $derived(question ? nameOf(question.path, question.folder) : '');
+
+  const kind = $derived(question?.folder ? 'folder' : kindNoun(question?.path ?? ''));
 
   let value = $state('');
   let input: HTMLInputElement | null = $state(null);
@@ -132,7 +134,7 @@
 
 <ConfirmModal
   isOpen={question?.ask === 'trash'}
-  title={question?.folder ? 'Move this folder to the trash?' : 'Move this page to the trash?'}
+  title={`Move this ${kind} to the trash?`}
   message={question?.folder ? `“${name}” goes to the trash with everything in it. You can restore it from there.` : `“${name}” goes to the trash. You can restore it from there.`}
   confirmLabel="Move to trash"
   destructive
@@ -142,7 +144,7 @@
 
 <Modal isOpen={question?.ask === 'rename'} onClose={closeFileQuestion} titleId="rename-title">
   <form onsubmit={rename}>
-    <h3 id="rename-title" class="modal-title">Rename {question?.folder ? 'folder' : 'page'}</h3>
+    <h3 id="rename-title" class="modal-title">Rename {kind}</h3>
     <div class="modal-input-wrapper">
       <input bind:this={input} bind:value class="modal-input" type="text" aria-labelledby="rename-title" />
     </div>

@@ -10,8 +10,12 @@ import {
   getParentPath,
   openCreateItemModal,
   closeCreateItemModal,
+  confirmCreateItem,
+  setSelectedTemplate,
   resetStore,
 } from '@stores/createItemModal.svelte';
+import { instantiateTemplate } from '@stores/templates.svelte';
+import { openTab } from '@stores/tabs.svelte';
 
 vi.mock('@stores/fileTree.svelte', () => ({
   createNewNote: vi.fn().mockResolvedValue('test/Note.md'),
@@ -21,9 +25,8 @@ vi.mock('@stores/fileTree.svelte', () => ({
   getCurrentRootPath: () => '/ws',
 }));
 
-vi.mock('@stores/selectedNote.svelte', () => ({
-  setSelectedPath: vi.fn(),
-}));
+vi.mock('@stores/tabs.svelte', () => ({ openTab: vi.fn() }));
+vi.mock('@stores/newNotePicture', () => ({ finishTemplateNote: vi.fn().mockResolvedValue(undefined) }));
 
 vi.mock('@stores/templates.svelte', () => ({
   instantiateTemplate: vi.fn().mockResolvedValue(null),
@@ -97,5 +100,13 @@ describe('createItemModal store', () => {
       openCreateItemModal('note', null);
       expect(getIsOpen()).toBe(true);
     });
+  });
+
+  it('opens a note made from a template', async () => {
+    vi.mocked(instantiateTemplate).mockResolvedValueOnce({ path: 'Lamp/Plan.md' } as never);
+    openCreateItemModal('note', 'Lamp');
+    setSelectedTemplate({ name: 'Plan', path: 'notes/Plan.md' } as never);
+    await confirmCreateItem('Plan');
+    expect(openTab).toHaveBeenCalledWith('Lamp/Plan.md');
   });
 });

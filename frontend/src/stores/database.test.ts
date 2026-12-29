@@ -36,6 +36,9 @@ import {
   addColumn,
   updateCell,
   updateDatabaseName,
+  updateColumn,
+  reorderColumns,
+  setCountsAsTasks,
   setCurrentView,
   clearDatabase,
   resetStore,
@@ -364,6 +367,35 @@ describe('database store', () => {
 
       expect(getDbRevision('a')).toBe(2);
       expect(getDbRevision('b')).toBe(1);
+    });
+  });
+
+  describe('changing the columns', () => {
+    beforeEach(() => {
+      setWorkspaceRoot('/ws');
+      vi.mocked(updateDatabase).mockReset().mockResolvedValue(mockDb);
+    });
+
+    it('renames a column with rename_columns, the only way the server does it', async () => {
+      await updateColumn('db', 'col_1', { name: 'Stage' });
+      expect(updateDatabase).toHaveBeenCalledWith('db', { rename_columns: { col_1: 'Stage' } }, '/ws');
+    });
+
+    it('changes only the options when only those are given', async () => {
+      await updateColumn('db', 'col_1', { options: ['A'] });
+      expect(updateDatabase).toHaveBeenCalledWith('db', { update_columns: { col_1: { options: ['A'] } } }, '/ws');
+    });
+
+    it('moves columns in the open workspace', async () => {
+      await reorderColumns('db', ['b', 'a']);
+      expect(updateDatabase).toHaveBeenCalledWith('db', { reorder_columns: ['b', 'a'] }, '/ws');
+    });
+
+    it('tells lists of tasks when a database stops counting as tasks', async () => {
+      const before = getDbRevision('db');
+      await setCountsAsTasks('db', false);
+      expect(updateDatabase).toHaveBeenCalledWith('db', { tasks: false }, '/ws');
+      expect(getDbRevision('db')).toBeGreaterThan(before);
     });
   });
 });

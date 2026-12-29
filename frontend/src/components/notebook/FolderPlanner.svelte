@@ -9,7 +9,11 @@
   import PlannerPart from '@components/notebook/PlannerPart.svelte';
   import PlannerTasks from '@components/notebook/PlannerTasks.svelte';
   import { openTab } from '@stores/tabs.svelte';
+  import { findNodeByPath } from '@stores/fileTree.svelte';
+  import { isOnePage, usesBothPages } from '@stores/notebook.svelte';
+  import { countFiles, filesLabel } from '@utils/contents';
   import { formatShortDate } from '@utils/format';
+  import { folderOfTab } from '@utils/notebookPages';
 
   interface Props {
     overview: FolderOverview;
@@ -25,8 +29,15 @@
   const fromMs = (ms: number | null): string => (ms === null ? '' : formatShortDate(ms / 1000));
   const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 
+  /** What the left page lists isn't listed here again. This goes by the frame
+   *  and not by what is on the left just now, so opening Contents moves nothing. */
+  const listed = $derived(!isOnePage() && !usesBothPages());
+  const folders = $derived(listed ? [] : overview.subfolders);
+  const databases = $derived(listed ? overview.databases.filter((db) => folderOfTab(db.path) !== overview.folder) : overview.databases);
+
   function about(f: FolderSubfolder): string {
-    return [f.notes ? count(f.notes, 'note') : '', f.open_tasks ? count(f.open_tasks, 'task') : '', fromMs(f.last_modified)]
+    const files = countFiles(findNodeByPath(f.path)?.children ?? []);
+    return [files ? filesLabel(files) : '', f.open_tasks ? count(f.open_tasks, 'task') : '', fromMs(f.last_modified)]
       .filter(Boolean)
       .join(', ') || 'empty';
   }
@@ -47,19 +58,19 @@
       </ul>
     </PlannerPart>
   {/if}
-  {#if overview.subfolders.length}
+  {#if folders.length}
     <PlannerPart name="Folders">
       <ul>
-        {#each overview.subfolders as f (f.path)}
+        {#each folders as f (f.path)}
           <li><PlannerLine path={f.path} name={f.name} about={about(f)} onOpen={() => onOpenFolder(f.path, f.overview_path)} folder /></li>
         {/each}
       </ul>
     </PlannerPart>
   {/if}
-  {#if overview.databases.length}
+  {#if databases.length}
     <PlannerPart name="Databases">
       <ul>
-        {#each overview.databases as db (db.path)}
+        {#each databases as db (db.path)}
           <li><PlannerLine path={db.path} name={nameOf(db.path, db.name)} about={db.rows === null ? '' : count(db.rows, 'row')} onOpen={() => openTab(db.path, { preview: true })} /></li>
         {/each}
       </ul>

@@ -306,7 +306,10 @@ export async function updateColumn(
   try {
     const updated = await apiUpdateDatabase(
       dbPath,
-      { update_columns: { [columnId]: patch } },
+      {
+        ...(patch.name !== undefined && { rename_columns: { [columnId]: patch.name } }),
+        ...(patch.options && { update_columns: { [columnId]: { options: patch.options } } }),
+      },
       workspaceRoot || undefined,
     );
     currentDatabase = updated;
@@ -335,6 +338,33 @@ export async function updateColumnOptions(
     return updated;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to update column options';
+    return null;
+  }
+}
+
+/** Put the columns in the order of `columnIds`. */
+export async function reorderColumns(dbPath: string, columnIds: string[]): Promise<HnotesDatabase | null> {
+  try {
+    const updated = await apiUpdateDatabase(dbPath, { reorder_columns: columnIds }, workspaceRoot || undefined);
+    currentDatabase = updated;
+    markEdited(dbPath);
+    return updated;
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to move the column';
+    return null;
+  }
+}
+
+/** Set whether the rows count as tasks. */
+export async function setCountsAsTasks(dbPath: string, tasks: boolean): Promise<HnotesDatabase | null> {
+  try {
+    const updated = await apiUpdateDatabase(dbPath, { tasks }, workspaceRoot || undefined);
+    currentDatabase = updated;
+    // Lists of tasks on screen follow it.
+    bumpDbRevision(dbPath);
+    return updated;
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to change the database';
     return null;
   }
 }

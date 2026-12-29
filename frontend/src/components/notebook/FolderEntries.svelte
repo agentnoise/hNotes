@@ -14,6 +14,7 @@
   import { hasOutline, isOutlineShown, toggleOutline } from '@stores/noteOutline.svelte';
   import { openFileMenu } from '@utils/fileMenu';
   import { folderDrag } from '@utils/folderDrag';
+  import { countFiles, filesLabel } from '@utils/contents';
   import { kindLabel, pageName } from '@utils/notebookPages';
   import { formatShortDate } from '@utils/format';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
@@ -40,9 +41,6 @@
     else onOpenFolder(node);
   }
 
-  function inside(count: number): string {
-    return count === 0 ? 'Nothing inside' : `${count} inside`;
-  }
 </script>
 
 <ul class="entries" class:entries--dotted={dotted}>
@@ -64,12 +62,12 @@
           onclick={() => choose(node)}
         >
           {#if node.is_dir}
-            {@const count = (node.children ?? []).length}
+            {@const files = countFiles(node.children ?? [])}
             {#if !dotted}<PageIcon path={node.path} folder />{/if}
             <span class="entry__name">{node.name}</span>
             {#if dotted}<i class="entry__dots" aria-hidden="true"></i>{/if}
-            <span class="entry__about" title={inside(count)}>{count || 'empty'}</span>
-            {#if count}
+            <span class="entry__about" title={filesLabel(files)}>{files || 'empty'}</span>
+            {#if node.children?.length}
               {#if unfolded}<ChevronDown size={16} strokeWidth={2} aria-hidden="true" />{:else}<ChevronRight size={16} strokeWidth={2} aria-hidden="true" />{/if}
             {/if}
           {:else}

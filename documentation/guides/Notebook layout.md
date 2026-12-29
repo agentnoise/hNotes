@@ -14,15 +14,16 @@ The choice is for this device only, so your phone and your computer can differ. 
 - **The ribbons along the top** are bookmarks for the last five pages you used, each in its folder's color with the name beside it. The open page's ribbon lies over the top of the page. A bookmark keeps its place, and a new page replaces the one you haven't used for longest.
 - **Dashed lines** are places to add something. **New folder** under the folder tabs makes a main folder. The line at the end of a folder's list adds to that folder: **New note**, **Folder**, **Upload** or **More**. A new folder doesn't take you away from your page; click **Open** in the message to go to it.
 - **Add files:** **Upload** brings Markdown files and PDFs into that folder, or drop them on the page. **More** has a new database or whiteboard, a whole folder or a ZIP to upload, and the folder as a ZIP to download.
+- **A folder's own page** shows its open tasks, what changed last and your text about the folder. Its subfolders are in the list on the left; when there is no left page, they are here too.
 - **Today** opens the [Today](Today.md) page.
-- **Contents** (`Ctrl+\`) lists your main folders on the left page, with the number of pages in each, while your page stays open on the right. Click a folder to unfold it, then a note to open it. The arrow beside an unfolded folder turns to the folder's own page. Under the journal are its months. At the back are your conversations, the trash and **All files**. `Esc` closes Contents.
-- To **rename or delete** a page or folder, point at it in a list and click the three dots, or right-click it. On a touch screen the dots are always there. **More** above a note has **Move to trash**, and so does the `Delete` key when you aren't writing. Other pages have a trash button there. For a folder, use **More** at the end of its page. Everything goes to the trash, and **Undo** brings it back.
-- **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` creates it in your Inbox. For a question, `Enter` asks the AI instead, and the answer opens as a page on the left. Every choice is in the list too.
+- **Contents** (`Ctrl+\`) lists your main folders on the left page, with the number of files in each (notes, databases, PDFs and so on, also in its subfolders), while your page stays open on the right. Click a folder to unfold it, then a note to open it. The arrow beside an unfolded folder turns to the folder's own page. Under the journal are its months. At the back are your conversations, the trash and **All files**. `Esc` closes Contents.
+- To **rename or delete** a file or folder, point at it in a list and click the three dots, or right-click it. On a touch screen the dots are always there. **More** above a note has **Move to trash**, and so does the `Delete` key when you aren't writing. Databases, PDFs and boards have a trash button there. For a folder, use **More** at the end of its page. Everything goes to the trash, and **Undo** brings it back.
+- **Find, open or ask**, at the bottom, lists what you used last. Type to find a note. If no note has that name, `Enter` creates it in your Inbox. For a question, `Enter` asks the AI instead, and the answer opens as a page on the left. Every choice is in the list too.
 - **New**, beside it, is for writing something down without leaving your page. The first line becomes the note's name. It goes to your Inbox unless you choose another folder or **Today's note**. Click **Keep** or press `Ctrl+Enter`; the message that follows has **Open** and **Undo**. If you close it before you're done, your text is still there next time.
 - **Previous note** and **Next note**, at the foot of the page, go through one folder.
 - **Use both pages** gives a note the whole book, with its headings beside it.
 
-In a folder's list, the icon shows what each page is: a note, a table, a PDF, handwriting or a whiteboard. The date at the right is when it last changed.
+In a folder's list, the icon shows what each file is: a note, a table, a PDF, handwriting or a whiteboard. The date at the right is when it last changed.
 
 ## Arrange your folders
 
@@ -49,6 +50,8 @@ A block of code has a menu in its corner for the language, which colors the code
 The bookmark above a note pins it to Today. **More**, beside it, sets the picture at the top, keeps the title in view while you scroll, copies text to a project's log and shows earlier versions. Click the tags under the title to change them.
 
 A link to another note is underlined in the color of that note's folder. A dashed underline means there is no such note yet. The large first letter has the color of the folder you're in.
+
+A small solid square always stands for a folder. In databases, statuses and other choices are highlighted in a color of their own instead.
 
 Pictures and diagrams have a button that opens them across both pages.
 

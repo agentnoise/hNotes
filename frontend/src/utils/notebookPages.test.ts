@@ -21,6 +21,7 @@ import {
   folderContents,
   folderOfTab,
   kindLabel,
+  kindNoun,
   opensAcross,
   pageName,
   pagePlace,
@@ -179,6 +180,9 @@ describe('names and kinds', () => {
   it('labels files that are not notes', () => {
     expect(kindLabel('a.md')).toBe('');
     expect(kindLabel('a.pdf')).toBe('PDF');
+  });
+  it('says what a file is in a sentence', () => {
+    expect(['a.md', 'a.pdf', 'a.hnotesdb', 'a.wnote'].map(kindNoun)).toEqual(['note', 'PDF', 'database', 'handwritten note']);
   });
   it('gives both pages to databases, boards and PDFs', () => {
     expect(opensAcross('a.hnotesdb')).toBe(true);

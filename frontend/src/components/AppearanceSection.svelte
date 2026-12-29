@@ -30,6 +30,7 @@
     setNotebookColor,
   } from '@stores/theme.svelte';
   import { getLayout, getNotebookColor, getPictureSize, hasSideTabs, setPictureSize, setSideTabs } from '@stores/layout.svelte';
+  import { isOnePage } from '@stores/notebook.svelte';
   import type { LayoutMode, NotebookColor, PictureSize } from '@stores/layout.svelte';
   import type { ThemeScope } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
@@ -373,6 +374,7 @@
       {/each}
     </div>
   </div>
+  {#if !isOnePage()}
   <div class="theme-picker-row">
     <span class="theme-label" id="side-tabs-label">Side tabs</span>
     <div class="scope-toggle" role="group" aria-labelledby="side-tabs-label">
@@ -389,8 +391,9 @@
       {/each}
     </div>
   </div>
+  {/if}
   <p class="scope-helper">
-    Without side tabs, your folders are in Contents.
+    {#if !isOnePage()}Without side tabs, your folders are in Contents.{/if}
     These choices are for this device only. Your themes belong to the Classic
     layout and are back as you left them when you switch.
   </p>

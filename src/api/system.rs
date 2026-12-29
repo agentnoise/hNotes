@@ -1,6 +1,7 @@
 use super::blocking;
 use super::error::AppError;
-use axum::extract::Query;
+use super::state::AppState;
+use axum::extract::{Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -9,8 +10,9 @@ use std::path::{Path, PathBuf};
 /// Query params for GET /api/v1/system/list-directory.
 #[derive(Debug, Deserialize)]
 pub struct ListDirectoryQuery {
-    /// Absolute path of the directory to list. When omitted, defaults to
-    /// the backend process's HOME (or `/` if HOME isn't set in the env).
+    /// Absolute path of the directory to list. When omitted: in a container
+    /// with a volume on the data folder, that folder (elsewhere notes are lost
+    /// at an update); otherwise the backend process's HOME (or `/`).
     pub path: Option<String>,
 }
 
@@ -37,10 +39,18 @@ pub struct ListDirectoryResponse {
 /// Auth is enforced by the router-level middleware; treat this endpoint as
 /// authenticated-user-only filesystem read access.
 pub async fn list_directory(
+    State(state): State<AppState>,
     Query(q): Query<ListDirectoryQuery>,
 ) -> Result<Json<ListDirectoryResponse>, AppError> {
-    let raw = q.path.unwrap_or_else(default_start_path);
-    let resp = blocking(move || list_inner(&raw)).await??;
+    let data_dir = state.storage.root_dir().to_path_buf();
+    let resp = blocking(move || match q.path {
+        Some(path) => list_inner(&path),
+        None if super::storage_check::is_only_kept_place(&data_dir) => {
+            list_inner(&data_dir.to_string_lossy())
+        }
+        None => list_inner(&default_start_path()),
+    })
+    .await??;
     Ok(Json(resp))
 }
 

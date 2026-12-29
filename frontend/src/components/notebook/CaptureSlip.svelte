@@ -119,7 +119,7 @@
           {@render keep()}
           <span class="slip__about">Ctrl + Enter</span>
           <span class="slip__gap"></span>
-          <button type="button" class="slip__link" disabled={!text.trim() || isKeeping()} onclick={() => void keepSlip(true)}>Open as a page</button>
+          <button type="button" class="slip__link" disabled={!text.trim() || isKeeping()} onclick={() => void keepSlip(true)}>Open as a note</button>
           {@render throwAway()}
         </div>
       {/if}

@@ -254,6 +254,14 @@ export function kindLabel(path: string): string {
   }
 }
 
+/** What to call a file in a sentence: "note", "database", "PDF". */
+export function kindNoun(path: string): string {
+  const label = kindLabel(path);
+  if (label === '') return 'note';
+  if (label === 'Handwritten') return 'handwritten note';
+  return label === 'PDF' ? label : label.toLowerCase();
+}
+
 /** A page's name without its extension, in full (tab names are shortened). */
 export function pageName(path: string): string {
   const own = overviewFolderOf(path);

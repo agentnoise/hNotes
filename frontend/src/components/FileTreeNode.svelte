@@ -41,19 +41,7 @@
   import TreeHeadings from './TreeHeadings.svelte';
   import { hasOutline, isOutlineShown, toggleOutline } from '@stores/noteOutline.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
-  import CreateItemModal from '@components/CreateItemModal.svelte';
-  import {
-    getIsOpen as getCreateModalOpen,
-    getType as getCreateModalType,
-    getParentPath as getCreateModalParent,
-    getSelectedTemplate as getCreateModalSelectedTemplate,
-    setSelectedTemplate as setCreateModalSelectedTemplate,
-    getNoteSubtype as getCreateModalNoteSubtype,
-    setNoteSubtype as setCreateModalNoteSubtype,
-    openCreateItemModal,
-    closeCreateItemModal,
-    confirmCreateItem,
-  } from '@stores/createItemModal.svelte';
+  import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
@@ -685,14 +673,6 @@
     showAddMenu = false;
     openCreateWhiteboardModal(node.path);
   }
-
-  function handleCreateItem(name: string): void {
-    confirmCreateItem(name);
-  }
-
-  function handleCancelCreateItem(): void {
-    closeCreateItemModal();
-  }
 </script>
 
 {#if contextMenu}
@@ -947,18 +927,6 @@
   onCancel={handleCancelMultiDelete}
   confirmLabel="Delete All"
   destructive={true}
-/>
-
-<CreateItemModal
-  isOpen={getCreateModalOpen()}
-  type={getCreateModalType()}
-  noteSubtype={getCreateModalNoteSubtype()}
-  setNoteSubtype={setCreateModalNoteSubtype}
-  parentPath={getCreateModalParent()}
-  selectedTemplate={getCreateModalSelectedTemplate()}
-  onTemplateSelect={setCreateModalSelectedTemplate}
-  onCreate={handleCreateItem}
-  onCancel={handleCancelCreateItem}
 />
 
 <style>
